@@ -35,7 +35,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use embassy_sync::pubsub::WaitResult;
 use embassy_time::{Duration, Instant};
-use heapless_09::Vec as HVec;
+use heapless::Vec as HVec;
 use stackchan_core::Clock;
 use stackchan_desktop_protocol::{
     Ack, BatteryStatus, Cmd, ContentBlock, Inbound, Outbound, StatusData, SysStatus, Turn,
