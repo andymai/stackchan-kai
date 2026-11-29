@@ -1,0 +1,20 @@
+crates/stackchan-firmware/src/agent_sidecar.rs
+  s_1fd6b34754e057::t_9424dd292b368e 809
+  s_1fd6b34754e057::t_8fd2ee513eb9c3 691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1d71f526857b0c425aa9926f269036c48af0093",
+  "prompts": {},
+  "sessions": {
+    "s_1fd6b34754e057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ee8e1fb-1715-400f-849a-050fca11db58",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
