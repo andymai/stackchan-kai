@@ -89,12 +89,8 @@ use alloc::vec::Vec;
 use embassy_futures::join::join;
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Timer};
-// trouble-host 0.5 implements `AsGatt` on `heapless::String<N>` /
-// `heapless::Vec<u8, _>` from the 0.9 line; the firmware's other uses
-// of `heapless` still ride 0.8. Reach explicitly for the aliases so
-// the right impls are picked.
-use heapless_09::String as HString;
-use heapless_09::Vec as HVec;
+use heapless::String as HString;
+use heapless::Vec as HVec;
 use stackchan_core::Emotion;
 use stackchan_desktop_protocol::{Outbound, render_outbound};
 use stackchan_net::ble_command::{self, BleError, EMOTION_WRITE_LEN, LOOK_AT_LEN, SPEAK_LEN};
@@ -342,7 +338,7 @@ pub struct ProvisioningService {
 pub struct BluFiService {
     /// Inbound frame characteristic. Each ATT write carries exactly
     /// one `BluFi` frame; multi-frame fragmentation rides the protocol-
-    /// level `FC_FRAGMENT` bit. Stored as `heapless_09::Vec<u8, …>`
+    /// level `FC_FRAGMENT` bit. Stored as `heapless::Vec<u8, …>`
     /// so the GATT layer accepts variable-length writes up to the
     /// buffer cap.
     #[characteristic(uuid = "0000ff01-0000-1000-8000-00805f9b34fb", write)]

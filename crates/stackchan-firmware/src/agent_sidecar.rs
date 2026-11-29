@@ -688,7 +688,7 @@ async fn post_pcm(
     }
     header
         .push_str("\r\n")
-        .map_err(|()| PostError::HeaderTooLong)?;
+        .map_err(|_| PostError::HeaderTooLong)?;
 
     socket
         .write_all(header.as_bytes())
@@ -806,7 +806,7 @@ async fn fetch_audio_pcm(
     }
     header
         .push_str("\r\n")
-        .map_err(|()| FetchError::HeaderTooLong)?;
+        .map_err(|_| FetchError::HeaderTooLong)?;
 
     socket
         .write_all(header.as_bytes())
