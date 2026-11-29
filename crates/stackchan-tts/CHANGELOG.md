@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.5.3](https://github.com/andymai/stackchan-kai/compare/stackchan-tts-v0.5.2...stackchan-tts-v0.5.3) (2026-11-29)
+
 ## [0.5.2](https://github.com/andymai/stackchan-kai/compare/stackchan-tts-v0.5.1...stackchan-tts-v0.5.2) (2026-10-25)
 
 

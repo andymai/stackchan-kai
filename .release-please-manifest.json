@@ -1,10 +1,10 @@
 {
-  "crates/stackchan-core": "0.38.1",
-  "crates/stackchan-sim": "0.24.2",
+  "crates/stackchan-core": "0.38.2",
+  "crates/stackchan-sim": "0.24.3",
   "crates/stackchan-audio-features": "0.2.0",
   "crates/stackchan-desktop-protocol": "0.1.1",
-  "crates/stackchan-net": "0.18.0",
-  "crates/stackchan-tts": "0.5.2",
+  "crates/stackchan-net": "0.18.1",
+  "crates/stackchan-tts": "0.5.3",
   "crates/axp2101": "0.8.1",
   "crates/aw9523": "0.6.1",
   "crates/aw88298": "0.4.1",
@@ -19,6 +19,6 @@
   "crates/py32": "0.2.1",
   "crates/scservo": "0.6.1",
   "crates/si12t": "0.5.1",
-  "crates/tracker": "0.12.25",
-  "crates/stackchan-firmware": "0.116.0"
+  "crates/tracker": "0.12.26",
+  "crates/stackchan-firmware": "0.116.1"
 }
