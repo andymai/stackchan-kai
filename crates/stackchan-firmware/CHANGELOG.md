@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.116.1](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.0...stackchan-firmware-v0.116.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **deps:** move the workspace crates to heapless 0.9.4 ([#681](https://github.com/andymai/stackchan-kai/issues/681)) ([438f6aa](https://github.com/andymai/stackchan-kai/commit/438f6aa0072d6493171c3aba8e68cc194d1d3d21))
+
 ## [0.116.0](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.115.0...stackchan-firmware-v0.116.0) (2026-10-25)
 
 
