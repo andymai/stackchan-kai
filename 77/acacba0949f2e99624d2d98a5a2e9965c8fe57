@@ -1,0 +1,21 @@
+deny.toml
+  s_1fd6b34754e057::t_9c095856c431fc 25-38
+Cargo.lock
+  s_1fd6b34754e057::t_173d981b1bd39e 510,647,1504,1558,1594,1755,2097,2909,2911,4964,5059,5439
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "77acacba0949f2e99624d2d98a5a2e9965c8fe57",
+  "prompts": {},
+  "sessions": {
+    "s_1fd6b34754e057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ee8e1fb-1715-400f-849a-050fca11db58",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
