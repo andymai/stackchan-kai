@@ -1,0 +1,34 @@
+crates/stackchan-net/Cargo.toml
+  s_1fd6b34754e057::t_4cca1f0dc77c6b 47-49
+crates/stackchan-core/Cargo.toml
+  s_1fd6b34754e057::t_10f71e2a68167c 29
+crates/stackchan-sim/Cargo.toml
+  s_1fd6b34754e057::t_5b0001fdb987bb 22
+crates/stackchan-firmware/Cargo.toml
+  s_1fd6b34754e057::t_05f3ef83525ba3 63-66
+crates/tracker/Cargo.toml
+  s_1fd6b34754e057::t_22fc2ba98e8744 21
+crates/stackchan-firmware/src/ble/server.rs
+  s_1fd6b34754e057::t_e2a07db975fe40 341
+  s_1fd6b34754e057::t_67ae7d475fc424 92-93
+crates/stackchan-firmware/src/desktop_control.rs
+  s_1fd6b34754e057::t_cb43058fb9c22e 38
+Cargo.lock
+  s_1fd6b34754e057::t_85da16b928c94e 647,1504,1558,1594,1755,2097,2909,2911,4964,5011,5058,5083,5098,5407,5438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ca9507651c24b685888142dd100bfd75901ceaa",
+  "prompts": {},
+  "sessions": {
+    "s_1fd6b34754e057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ee8e1fb-1715-400f-849a-050fca11db58",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
