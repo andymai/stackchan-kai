@@ -1,0 +1,21 @@
+.github/dependabot.yml
+  s_43b19256ab0fd7::t_59d33ef426dc76 34-36
+.github/workflows/ci.yml
+  s_43b19256ab0fd7::t_087dcfd3105755 130-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e36a095268ac6867430cd1d37ebde3587149ada",
+  "prompts": {},
+  "sessions": {
+    "s_43b19256ab0fd7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ab253e74-6d82-452f-ab47-6cdb23e00980",
+        "model": "unknown"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
