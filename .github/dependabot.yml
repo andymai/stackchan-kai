@@ -31,6 +31,9 @@ updates:
       - dependency-name: "esp-println"
         update-types:
           ["version-update:semver-minor", "version-update:semver-major"]
+      # esp-rom-sys 0.1.6 requires rustc 1.100 too, in a patch release.
+      - dependency-name: "esp-rom-sys"
+        versions: [">=0.1.6"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
