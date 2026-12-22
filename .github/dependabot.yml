@@ -25,6 +25,12 @@ updates:
       - dependency-name: "esp-alloc"
         update-types:
           ["version-update:semver-minor", "version-update:semver-major"]
+      # esp-println >=0.19 and the esp-sync 0.4 it pulls require rustc 1.100,
+      # but the firmware builds on the Xtensa toolchain 1.95.0.0 that ci.yml
+      # pins. Pin to the 0.18.x line until that toolchain moves.
+      - dependency-name: "esp-println"
+        update-types:
+          ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
