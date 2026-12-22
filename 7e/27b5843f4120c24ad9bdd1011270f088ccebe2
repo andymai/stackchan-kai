@@ -1,0 +1,14 @@
+.github/dependabot.yml
+  h_b755e1950659f4 28-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7e27b5843f4120c24ad9bdd1011270f088ccebe2",
+  "prompts": {},
+  "humans": {
+    "h_b755e1950659f4": {
+      "author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
