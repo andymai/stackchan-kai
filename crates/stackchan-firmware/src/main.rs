@@ -73,6 +73,7 @@ use mipidsi::{
 };
 use stackchan_core::{
     Attention, Clock, Director, Entity, Face, HeadDriver, LedFrame, Modifier, RemoteCommand, Skill,
+    TorqueGate, TorqueStep,
     modifiers::{
         AttentionFromTracking, BatteryOverlayFromPerception, Blink, Breath, BubbleExpiry,
         DancePlayer, DecoratorExpiry, DecoratorFromBodyTouch, DecoratorFromEmotion,
@@ -663,10 +664,8 @@ async fn render_task(
         sleep::apply_to_face(&mut entity.face);
 
         // Publish the final pose to the head task — but only when
-        // awake. While sleeping, the head task gets no fresh signal
-        // and holds whatever pose it last commanded; the head
-        // task itself further skips `set_pose` to drop servo
-        // torque. See `sleep::is_sleeping` consumers.
+        // awake. While sleeping, the head task releases servo torque
+        // and writes no pose. See `sleep::is_sleeping` consumers.
         if !sleep::is_sleeping() {
             head::POSE_SIGNAL.signal(entity.motor.head_pose);
         }
@@ -848,7 +847,9 @@ fn draw_passkey_overlay(fb: &mut Framebuffer, passkey: u32) {
 /// 50 Hz head-update task. Consumes [`head::POSE_SIGNAL`] and commands
 /// the `SCServo` bus. Holds the last-seen pose between updates — servos
 /// hold their position via internal torque, so a slow render task
-/// never leaves the head wobbling.
+/// never leaves the head wobbling. [`TorqueGate`] decides when the head
+/// goes limp instead: in sleep mode, and after the idle window of the
+/// torque saver.
 ///
 /// Every `POSITION_POLL_EVERY` ticks (= 1 Hz at 50 Hz command cadence),
 /// the task also reads back each servo's live position and publishes it
@@ -879,9 +880,7 @@ async fn head_task(mut driver: HeadDriverImpl) {
     );
     let mut ticker = Ticker::every(Duration::from_millis(HEAD_PERIOD_MS));
     let mut current = stackchan_core::Pose::NEUTRAL;
-    let mut last_commanded = current;
-    let mut last_pose_change_at = clock.now();
-    let mut torque_released = false;
+    let mut torque = TorqueGate::new(auto_release_ms, clock.now());
     let mut offsets = head::HeadOffsets::default();
     let mut tick_count: u32 = 0;
     defmt::info!(
@@ -907,52 +906,27 @@ async fn head_task(mut driver: HeadDriverImpl) {
             );
         }
         let now = clock.now();
-        let pose_changed = current.pan_deg.to_bits() != last_commanded.pan_deg.to_bits()
-            || current.tilt_deg.to_bits() != last_commanded.tilt_deg.to_bits();
-        if pose_changed {
-            last_pose_change_at = now;
-            if torque_released {
-                match driver.set_torque(true).await {
-                    Ok(()) => {
-                        defmt::info!("head: torque re-enabled (operator commanded new pose)");
-                        torque_released = false;
-                        last_commanded = current;
-                    }
-                    Err(e) => {
-                        // Leave `last_commanded` un-advanced so the next
-                        // tick still sees `pose_changed = true` and
-                        // retries the re-enable. Otherwise a transient
-                        // bus glitch would keep the servo slack until
-                        // the operator commanded a *different* pose.
-                        defmt::warn!(
-                            "head: torque re-enable failed: {}; will retry next tick",
-                            defmt::Debug2Format(&e)
-                        );
-                    }
-                }
-            } else {
-                last_commanded = current;
-            }
-        }
-        let commanded = offsets.apply(current);
-        if let Err(e) = driver.set_pose(commanded, now).await {
-            defmt::warn!("head: SCServo write failed: {}", defmt::Debug2Format(&e));
-        }
-        if auto_release_ms > 0
-            && !torque_released
-            && now.saturating_duration_since(last_pose_change_at) >= auto_release_ms
-        {
-            match driver.set_torque(false).await {
+        let step = torque.step(current, sleep::is_sleeping(), now);
+        if matches!(step, TorqueStep::Enable | TorqueStep::Release) {
+            let hold = step == TorqueStep::Enable;
+            match driver.set_torque(hold).await {
                 Ok(()) => {
                     defmt::info!(
-                        "head: torque released after {=u64} ms idle (saver: {=u64} ms)",
-                        now.saturating_duration_since(last_pose_change_at),
-                        auto_release_ms,
+                        "head: torque {=str}",
+                        if hold { "enabled" } else { "released" }
                     );
-                    torque_released = true;
+                    torque.set_holding(hold);
                 }
-                Err(e) => defmt::warn!("head: torque release failed: {}", defmt::Debug2Format(&e)),
+                Err(e) => defmt::warn!(
+                    "head: torque write failed: {}; will retry next tick",
+                    defmt::Debug2Format(&e)
+                ),
             }
+        }
+        if matches!(step, TorqueStep::Command | TorqueStep::Enable)
+            && let Err(e) = driver.set_pose(offsets.apply(current), now).await
+        {
+            defmt::warn!("head: SCServo write failed: {}", defmt::Debug2Format(&e));
         }
         tick_count = tick_count.wrapping_add(1);
         if tick_count.is_multiple_of(POSITION_POLL_EVERY) {
