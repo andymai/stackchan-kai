@@ -22,28 +22,27 @@ enough to warrant its own page (e.g. audio debug, sidecar), the
 
 | Field | Type | Default | Reboot? | Notes |
 |---|---|---|---|---|
-| `soliloquy_enabled` | bool | `false` | live | Writes random soliloquy lines into `face.bubble`. Bubble TTL is fixed; no audio playback in this iteration. |
-| `hourly_chime_enabled` | bool | `false` | live | Plays a short chirp at the top of every wall-clock hour. Waits for SNTP sync before scheduling. |
-| `battery_icon_enabled` | bool | `false` | live | Small battery glyph top-left of the face. Quantised at the source so a 1 % change does not redraw. |
-| `toast_overlay_enabled` | bool | `false` | live | Bottom-of-screen toast band for warn / error events (`POST /toast`, `crate::toast::push`, MCP `push_toast`). 3 s TTL. |
-| `auto_torque_release_ms` | u32 | `0` | live | Idle window after which SCServo holding torque releases. `0` keeps torque on continuously (v0.1.0 behavior). Useful for units that sit idle for hours. |
-| `audio_debug_udp_target` | `"host:port"` | empty | live | UDP tee of the microphone stream. Bench-only — see [audio-debug](audio-debug). |
-| `agent_sidecar_url` | URL | empty | live | HTTP target for push-to-talk audio. Empty disables the agent task. See [sidecar](sidecar) for the wire protocol and [voice](voice) for the end-to-end loop. |
-| `agent_sidecar_token` | string | empty | live | Bearer token for the sidecar. Wire-redacted in `GET /settings` exactly like `wifi.psk` and `auth.token`. |
-| `follower_leader_hostname` | string | empty | live | Bare first label of another Stack-chan to mimic via mDNS (e.g. `"kitchen-cat"`, not `"kitchen-cat.local"`). Empty disables follower mode. |
+| `soliloquy_enabled` | bool | `false` | **reboot** | Writes random soliloquy lines into `face.bubble`. Bubble TTL is fixed; no audio playback in this iteration. |
+| `hourly_chime_enabled` | bool | `false` | **reboot** | Plays a short chirp at the top of every wall-clock hour. Waits for SNTP sync before scheduling. |
+| `battery_icon_enabled` | bool | `false` | **reboot** | Small battery glyph top-left of the face. Quantised at the source so a 1 % change does not redraw. |
+| `toast_overlay_enabled` | bool | `false` | **reboot** | Bottom-of-screen toast band for warn / error events (`POST /toast`, `crate::toast::push`, MCP `push_toast`). 3 s TTL. |
+| `auto_torque_release_ms` | u32 | `0` | **reboot** | Idle window after which SCServo holding torque releases. `0` keeps torque on continuously (v0.1.0 behavior). Useful for units that sit idle for hours. |
+| `audio_debug_udp_target` | `"host:port"` | empty | **reboot** | UDP tee of the microphone stream. Bench-only — see [audio-debug](audio-debug). |
+| `agent_sidecar_url` | URL | empty | **reboot** | HTTP target for push-to-talk audio. Empty disables the agent task. See [sidecar](sidecar) for the wire protocol and [voice](voice) for the end-to-end loop. |
+| `agent_sidecar_token` | string | empty | **reboot** | Bearer token for the sidecar. Wire-redacted in `GET /settings` exactly like `wifi.psk` and `auth.token`. |
+| `follower_leader_hostname` | string | empty | **reboot** | Bare first label of another Stack-chan to mimic via mDNS (e.g. `"kitchen-cat"`, not `"kitchen-cat.local"`). Empty disables follower mode. |
 | `wake_word_enabled` | bool | `false` | **reboot** | Runs on-device wake-word detection. Loads `/sd/WAKE_WORD.tflite` at boot; missing file parks the task. |
 | `wake_word_threshold` | i8 | `100` | **reboot** | Int8 detection cut-point. Bundled-model reference ≈ 0.95 confidence lands near 100. Lower = more sensitive. |
 | `wake_word_arena_kib` | u32 | `64` | **reboot** | TFLite Micro arena size in KiB. Allocated once at boot from PSRAM. Must be `>= 1`; `0` is rejected by validation. |
-| `persona_name` | string | empty | live | Persona slug advertised to the sidecar via `X-Persona-Name`. Empty leaves the header off (sidecar default persona). ≤ 64 bytes, no control chars / path separators. |
+| `persona_name` | string | empty | **reboot** | Persona slug advertised to the sidecar via `X-Persona-Name`. Empty leaves the header off (sidecar default persona). ≤ 64 bytes, no control chars / path separators. |
 | `voicevox_url` | URL | empty | **reboot** | HTTP base URL (`http://ip:port`) of a self-hosted VoiceVox / API-compatible TTS engine. Empty disables the synthesis task. IPv4-literal only — no DNS. See [voice](voice). |
 | `voicevox_speaker_id` | u16 | `1` | **reboot** | VoiceVox speaker (voice) ID. `1` is Zundamon "ノーマル"; query the engine's `GET /speakers` for the catalogue. Ignored when `voicevox_url` is empty. |
 
-Reboot semantics: every field marked **live** takes effect on the
-next render frame (`PUT /settings` immediately signals the relevant
-task). Fields marked **reboot** are read once at task spawn and need
-a power-cycle or `POST /restart` to pick up the new value. `PUT /settings`
-echoes `{"reboot_required": <bool>}` so operators don't have to
-remember the table.
+Reboot semantics: the firmware reads every field in this block once,
+when the task or modifier that uses it starts. `PUT /settings` and
+`POST /behavior` save the new value, but it needs a power-cycle or
+`POST /restart` to take effect. The reply `{"reboot_required": true}`
+says when a saved change still waits for a restart.
 
 ## Workflows
 
