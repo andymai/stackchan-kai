@@ -1,0 +1,27 @@
+crates/stackchan-core/src/lib.rs
+  s_16e4c3aefa66e5::t_ddb667fc8d7e4d 56,91
+crates/stackchan-core/src/torque.rs
+  s_16e4c3aefa66e5::t_c4ca2ae4c646b8 1-168
+crates/stackchan-firmware/src/head.rs
+  s_16e4c3aefa66e5::t_76350b722321dd 324-326,334,338,342-353,380,384
+crates/stackchan-firmware/src/main.rs
+  s_16e4c3aefa66e5::t_dd2e7c9c1acdb4 76,667-668,850-852,883,909-912,915-916,918,920-923,926-930
+crates/stackchan-firmware/src/sleep.rs
+  s_16e4c3aefa66e5::t_9f6bc54d647875 12-13,33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9c81a19aedd43352977271cdbbb6cdedde333c66",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "unknown"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
