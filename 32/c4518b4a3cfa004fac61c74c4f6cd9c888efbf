@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_16e4c3aefa66e5::t_dd8c4756d8ff67 299-301
+crates/stackchan-net/src/http_command.rs
+  s_16e4c3aefa66e5::t_6d5451666ffb25 830-832
+docs/behavior.md
+  s_16e4c3aefa66e5::t_37a973f16070c5 25-33,37,41-45
+web/src/components/Settings.tsx
+  s_16e4c3aefa66e5::t_74c9d09d043226 118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "32c4518b4a3cfa004fac61c74c4f6cd9c888efbf",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
