@@ -1,0 +1,27 @@
+crates/stackchan-firmware/src/net/http.rs
+  s_16e4c3aefa66e5::t_aed6ce14d1a581 864-871
+crates/stackchan-net/README.md
+  s_16e4c3aefa66e5::t_b73bdf93eb8c86 70-71
+crates/stackchan-net/src/bare_json.rs
+  s_16e4c3aefa66e5::t_80100ceb0fd5d5 1827-1856
+crates/stackchan-net/src/config.rs
+  s_16e4c3aefa66e5::t_b2a9ada4674985 769-772,915-917
+docs/http.md
+  s_16e4c3aefa66e5::t_38c64d017308d1 435-438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "404458789d8bb3b2fc2d7a778e76f5944c7dadfb",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
