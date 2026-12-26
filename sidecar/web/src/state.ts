@@ -135,6 +135,11 @@ export function connectAgentStream(url: string, model: StateModel): () => void {
   );
 }
 
+// The last agent status is stale while the session stream is not live.
+export function liveAgentState(model: StateModel): SessionStatus["state"] | null {
+  return model.agentConn === "live" ? (model.agent?.state ?? "idle") : null;
+}
+
 export function targetPose(model: StateModel): Pose {
   const s = model.snapshot;
   if (!s) return { pan_deg: 0, tilt_deg: 0 };
