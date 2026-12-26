@@ -85,6 +85,14 @@ pub fn set_data_rate() {
     SD_SCK_HZ.store(SD_DATA_HZ, Ordering::Relaxed);
 }
 
+/// Return the SD-side SCK rate to init speed.
+///
+/// `Storage::mount` calls this before it starts card init, so a mount
+/// after an earlier one also negotiates at [`SD_INIT_HZ`].
+pub fn reset_to_init_rate() {
+    SD_SCK_HZ.store(SD_INIT_HZ, Ordering::Relaxed);
+}
+
 /// `GPIO_ENABLE1_W1TS_REG` — write `1` to set output-enable bits for
 /// pins 32–48. ESP32-S3 TRM, chapter 5.
 const GPIO_ENABLE1_W1TS_REG: *mut u32 = 0x6000_4030 as *mut u32;

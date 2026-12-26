@@ -338,6 +338,7 @@ where
         bus: &'static RefCell<Spi<'static, Blocking>>,
         cs: CS,
     ) -> Result<Self, StorageError> {
+        crate::sd_spi::reset_to_init_rate();
         // SD spec priming: ≥74 SCK pulses at ≤400 kHz with no CS
         // asserted, before any command. embedded-sdmmc 0.9.0's
         // `SdCard` doc comment leaves this to the caller (see
