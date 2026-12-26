@@ -11,17 +11,22 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::SocketAddrV4;
 
 use bm8563::{Bm8563, DateTime};
 use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
 use embassy_net::dns::DnsQueryType;
-use embassy_net::udp::{PacketMetadata, UdpSocket};
+use embassy_net::udp::{PacketMetadata, RecvError, UdpSocket};
 use embassy_time::{Duration, Timer, with_timeout};
 use embedded_hal_async::i2c::I2c as AsyncI2c;
-use stackchan_net::sntp::{PACKET_LEN, next_sync_delay_secs, parse_reply};
+use esp_hal::rng::Rng;
+use stackchan_net::sntp::{PACKET_LEN, Query, ReplyError, next_sync_delay_secs};
 
 use super::wifi::{WIFI_LINK_WATCH, WifiLinkState};
+
+/// UDP port that SNTP servers listen on and reply from.
+const NTP_PORT: u16 = 123;
 
 /// Per-server timeout. Each candidate gets this long to answer before
 /// we move on to the next entry in `time.sntp_servers`.
@@ -126,33 +131,21 @@ async fn try_sync_once<B: AsyncI2c>(
         let Some(target) = resolve(stack, server).await else {
             continue;
         };
-        let endpoint = embassy_net::IpEndpoint::new(target.into(), 123);
+        let endpoint = embassy_net::IpEndpoint::new(target.into(), NTP_PORT);
 
-        let request = build_sntp_request();
-        if let Err(e) = socket.send_to(&request, endpoint).await {
+        let query = Query::new(SocketAddrV4::new(target, NTP_PORT), random_nonce());
+        if let Err(e) = socket.send_to(&query.request(), endpoint).await {
             defmt::warn!("sntp: send to {=str} failed ({:?})", server.as_str(), e);
             continue;
         }
 
-        let mut buf = [0u8; PACKET_LEN];
         match with_timeout(
             Duration::from_secs(PER_SERVER_TIMEOUT_SECS),
-            socket.recv_from(&mut buf),
+            receive_answer(socket, &query),
         )
         .await
         {
-            Ok(Ok((n, _))) => {
-                let unix_secs = match parse_reply(&buf[..n]) {
-                    Ok(secs) => secs,
-                    Err(e) => {
-                        defmt::warn!(
-                            "sntp: unusable reply from {=str} ({})",
-                            server.as_str(),
-                            defmt::Debug2Format(&e)
-                        );
-                        continue;
-                    }
-                };
+            Ok(Ok(unix_secs)) => {
                 let dt = unix_to_datetime(unix_secs);
                 match rtc.write_datetime(dt).await {
                     Ok(()) => {
@@ -173,7 +166,11 @@ async fn try_sync_once<B: AsyncI2c>(
                     }
                 }
             }
-            Ok(Err(e)) => defmt::warn!("sntp: recv from {=str} ({:?})", server.as_str(), e),
+            Ok(Err(e)) => defmt::warn!(
+                "sntp: unusable reply from {=str} ({})",
+                server.as_str(),
+                defmt::Debug2Format(&e)
+            ),
             Err(_) => defmt::warn!(
                 "sntp: timeout from {=str} after {=u64} s",
                 server.as_str(),
@@ -182,6 +179,38 @@ async fn try_sync_once<B: AsyncI2c>(
         }
     }
     false
+}
+
+/// Wait for the server's answer to `query`.
+///
+/// Drops each packet that is not the answer and keeps listening, so the
+/// caller must put a limit on the wait.
+async fn receive_answer(socket: &UdpSocket<'_>, query: &Query) -> Result<u32, ReplyError> {
+    let mut buf = [0u8; PACKET_LEN];
+    loop {
+        let (n, meta) = match socket.recv_from(&mut buf).await {
+            Ok(received) => received,
+            Err(RecvError::Truncated) => {
+                defmt::warn!("sntp: dropped a packet over {=usize} bytes", PACKET_LEN);
+                continue;
+            }
+        };
+        let embassy_net::IpAddress::Ipv4(sender) = meta.endpoint.addr;
+        match query.check_reply(SocketAddrV4::new(sender, meta.endpoint.port), &buf[..n]) {
+            Err(e) if e.is_stray() => defmt::warn!(
+                "sntp: dropped a packet from {} ({})",
+                meta.endpoint,
+                defmt::Debug2Format(&e)
+            ),
+            answer => return answer,
+        }
+    }
+}
+
+/// Draw a query nonce from the hardware RNG.
+fn random_nonce() -> u64 {
+    let rng = Rng::new();
+    u64::from(rng.random()) | (u64::from(rng.random()) << 32)
 }
 
 /// Resolve `host` to an IPv4 address via embassy-net's DHCP-supplied
@@ -199,15 +228,6 @@ async fn resolve(stack: &Stack<'static>, host: &str) -> Option<embassy_net::Ipv4
             None
         }
     }
-}
-
-/// Build the 48-byte `SNTPv4` request: `LI=0 VN=4 Mode=3 (client)` in
-/// the first byte, all other bytes zero. The server fills in the
-/// reply.
-const fn build_sntp_request() -> [u8; PACKET_LEN] {
-    let mut req = [0u8; PACKET_LEN];
-    req[0] = 0b0010_0011; // LI=0, VN=4, Mode=3 (client)
-    req
 }
 
 /// Idle path for the no-servers configuration.
