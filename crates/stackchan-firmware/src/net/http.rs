@@ -68,8 +68,8 @@
 //!   zero-point correction; both axes required, each clamped to
 //!   `[-30°, +30°]`. Layered on top of the firmware's compile-time
 //!   trim — runtime-only in v0.2.0, persistence ships with NVS.
-//! - `POST /firmware/update` — ed25519-signed SCFW image upload.
-//!   Verifies the signature against the build-time public key,
+//! - `POST /firmware/update` — signed SCFW image upload.
+//!   Verifies both signatures against the build-time public keys,
 //!   streams the payload into the inactive OTA slot, flips the
 //!   bootloader's `otadata` pointer, and soft-resets. Compiled out
 //!   when `STACKCHAN_OTA_PUBLIC_KEY` isn't set at build time (`503
@@ -2147,7 +2147,7 @@ impl Drop for OtaInFlightGuard {
 }
 
 /// `POST /firmware/update` — accept an SCFW-framed firmware image,
-/// verify the ed25519 signature against the build-time public key,
+/// verify both signatures against the build-time public keys,
 /// stream the payload into the inactive OTA slot, flip the
 /// `otadata` pointer, and soft-reset.
 ///
