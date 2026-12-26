@@ -15,13 +15,9 @@ use embassy_net::dns::DnsQueryType;
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_time::{Duration, Timer, with_timeout};
 use embedded_hal_async::i2c::I2c as AsyncI2c;
+use stackchan_net::sntp::{PACKET_LEN, parse_reply};
 
 use super::wifi::{WIFI_LINK_WATCH, WifiLinkState};
-
-/// SNTP / NTP epoch is 1900-01-01; Unix is 1970-01-01. Difference in
-/// seconds — used to fold the transmit-timestamp seconds field into a
-/// `u32` Unix timestamp suitable for `unix_to_datetime`.
-const NTP_TO_UNIX_EPOCH_DELTA: u32 = 2_208_988_800;
 
 /// Per-server timeout. Each candidate gets this long to answer before
 /// we move on to the next entry in `time.sntp_servers`.
@@ -135,15 +131,25 @@ async fn try_sync_once<B: AsyncI2c>(
             continue;
         }
 
-        let mut buf = [0u8; 48];
+        let mut buf = [0u8; PACKET_LEN];
         match with_timeout(
             Duration::from_secs(PER_SERVER_TIMEOUT_SECS),
             socket.recv_from(&mut buf),
         )
         .await
         {
-            Ok(Ok((n, _))) if n >= 48 => {
-                let unix_secs = decode_transmit_timestamp(&buf);
+            Ok(Ok((n, _))) => {
+                let unix_secs = match parse_reply(&buf[..n]) {
+                    Ok(secs) => secs,
+                    Err(e) => {
+                        defmt::warn!(
+                            "sntp: unusable reply from {=str} ({})",
+                            server.as_str(),
+                            defmt::Debug2Format(&e)
+                        );
+                        continue;
+                    }
+                };
                 let dt = unix_to_datetime(unix_secs);
                 match rtc.write_datetime(dt).await {
                     Ok(()) => {
@@ -164,7 +170,6 @@ async fn try_sync_once<B: AsyncI2c>(
                     }
                 }
             }
-            Ok(Ok(_)) => defmt::warn!("sntp: short reply from {=str}", server.as_str()),
             Ok(Err(e)) => defmt::warn!("sntp: recv from {=str} ({:?})", server.as_str(), e),
             Err(_) => defmt::warn!(
                 "sntp: timeout from {=str} after {=u64} s",
@@ -196,17 +201,10 @@ async fn resolve(stack: &Stack<'static>, host: &str) -> Option<embassy_net::Ipv4
 /// Build the 48-byte `SNTPv4` request: `LI=0 VN=4 Mode=3 (client)` in
 /// the first byte, all other bytes zero. The server fills in the
 /// reply.
-const fn build_sntp_request() -> [u8; 48] {
-    let mut req = [0u8; 48];
+const fn build_sntp_request() -> [u8; PACKET_LEN] {
+    let mut req = [0u8; PACKET_LEN];
     req[0] = 0b0010_0011; // LI=0, VN=4, Mode=3 (client)
     req
-}
-
-/// Pull the "transmit timestamp seconds" field (offset 40, big-endian
-/// u32) from a 48-byte SNTP reply and fold the NTP→Unix epoch shift.
-fn decode_transmit_timestamp(reply: &[u8]) -> u32 {
-    let ntp_secs = u32::from_be_bytes([reply[40], reply[41], reply[42], reply[43]]);
-    ntp_secs.wrapping_sub(NTP_TO_UNIX_EPOCH_DELTA)
 }
 
 /// Sleep until the hourly re-sync, but wake immediately if the link
@@ -323,13 +321,5 @@ mod tests {
         assert_eq!(dt.month, 3);
         assert_eq!(dt.day, 1);
         assert_eq!(dt.weekday, 0);
-    }
-
-    #[test]
-    fn ntp_to_unix_subtraction() {
-        // NTP timestamp for 1970-01-01 00:00:00 UTC is 2208988800.
-        let mut reply = [0u8; 48];
-        reply[40..44].copy_from_slice(&NTP_TO_UNIX_EPOCH_DELTA.to_be_bytes());
-        assert_eq!(decode_transmit_timestamp(&reply), 0);
     }
 }
