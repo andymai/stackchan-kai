@@ -3,6 +3,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::error::ShortNameError;
+
 /// Anything the desktop sends the device on the RX characteristic.
 ///
 /// Each variant is a complete JSON object that arrived on its own
@@ -329,6 +331,31 @@ pub fn is_safe_relative_path(path: &str) -> bool {
     true
 }
 
+/// Check that `name` is a FAT 8.3 short name.
+///
+/// The firmware's SD driver opens and creates a file or folder only by
+/// its short name, so any other name fails at the write, after the
+/// desktop sent the whole file.
+///
+/// # Errors
+///
+/// Returns the [`ShortNameError`] for the first rule that `name`
+/// breaks.
+pub fn check_short_name(name: &str) -> Result<(), ShortNameError> {
+    let illegal = |c: char| c <= '\u{1F}' || c > '\u{FF}' || " \"*+,/:;<=>?[\\]|".contains(c);
+    if name.contains(illegal) {
+        return Err(ShortNameError::IllegalCharacter);
+    }
+    let (base, extension) = name.split_once('.').unwrap_or((name, ""));
+    if base.is_empty() || extension.contains('.') {
+        return Err(ShortNameError::MisplacedPeriod);
+    }
+    if base.chars().count() > 8 || extension.chars().count() > 3 {
+        return Err(ShortNameError::TooLong);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(
     clippy::expect_used,
@@ -396,5 +423,31 @@ mod tests {
         // POSIX base later would not interpret them as separators
         // and a malicious filename could slip in literal backslashes.
         assert!(!is_safe_relative_path("foo\\bar"));
+    }
+
+    #[test]
+    fn short_names_accepted() {
+        for name in ["buddy", "IDLE_0.GIF", "a.b", "12345678.123", "caf\u{e9}"] {
+            assert_eq!(check_short_name(name), Ok(()), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn names_that_the_sd_driver_cannot_open_rejected() {
+        use ShortNameError::{IllegalCharacter, MisplacedPeriod, TooLong};
+        for (name, expected) in [
+            ("my:char", IllegalCharacter),
+            ("my char", IllegalCharacter),
+            ("a+b.gif", IllegalCharacter),
+            ("a\tb", IllegalCharacter),
+            ("名前", IllegalCharacter),
+            ("123456789", TooLong),
+            ("123456789.gif", TooLong),
+            ("manifest.json", TooLong),
+            (".gif", MisplacedPeriod),
+            ("a.b.c", MisplacedPeriod),
+        ] {
+            assert_eq!(check_short_name(name), Err(expected), "{name:?}");
+        }
     }
 }

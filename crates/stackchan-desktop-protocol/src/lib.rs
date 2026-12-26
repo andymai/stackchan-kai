@@ -38,12 +38,12 @@ pub mod parse;
 pub mod types;
 
 pub use build::render_outbound;
-pub use error::ProtoError;
+pub use error::{ProtoError, ShortNameError};
 pub use frame::LineFramer;
 pub use parse::{parse_inbound, parse_outbound};
 pub use types::{
     Ack, BatteryStatus, Cmd, ContentBlock, Decision, Inbound, Outbound, Prompt, Snapshot,
-    StatusData, SysStatus, Turn, UserStats, is_safe_relative_path,
+    StatusData, SysStatus, Turn, UserStats, check_short_name, is_safe_relative_path,
 };
 
 /// Nordic UART Service base UUID (`6e400001-b5a3-f393-e0a9-e50e24dcca9e`).
