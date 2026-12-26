@@ -3,6 +3,8 @@ import wave
 
 import openai
 
+DEFAULT_MODEL = "whisper-1"
+
 
 def _pcm_to_wav(pcm: bytes, sample_rate: int) -> bytes:
     buf = io.BytesIO()
@@ -15,7 +17,7 @@ def _pcm_to_wav(pcm: bytes, sample_rate: int) -> bytes:
 
 
 class OpenAIWhisperSTT:
-    def __init__(self, api_key: str, model: str = "whisper-1") -> None:
+    def __init__(self, api_key: str, model: str = DEFAULT_MODEL) -> None:
         self._client = openai.AsyncOpenAI(api_key=api_key)
         self._model = model
 

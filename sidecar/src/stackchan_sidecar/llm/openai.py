@@ -8,6 +8,8 @@ from . import SHORT_MAX, Emotion, Reply, sanitize_short
 if TYPE_CHECKING:
     from ..session_store import Turn
 
+DEFAULT_MODEL = "gpt-4o-mini"
+
 _RESPOND_TOOL: dict[str, Any] = {
     "type": "function",
     "function": {
@@ -48,7 +50,7 @@ class OpenAILLM:
     def __init__(
         self,
         api_key: str,
-        model: str = "gpt-4o-mini",
+        model: str = DEFAULT_MODEL,
         max_tokens: int = 400,
     ) -> None:
         # `max_retries=0`: see `AnthropicLLM.__init__` — our

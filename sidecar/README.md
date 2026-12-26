@@ -160,7 +160,17 @@ its own credential requirement.
   a JSON object `{"short", "full", "emotion"}` rather than relying on tool-use,
   which is still uneven across local models.
 
-`stt_model` and `llm_model` apply to whichever provider is selected.
+`stt_model` and `llm_model` apply to whichever provider is selected. Leave them
+unset to use the default model of that provider:
+
+| Provider | Default model |
+|---|---|
+| `stt_provider = "faster_whisper"` | `base.en` |
+| `stt_provider = "openai"` | `whisper-1` |
+| `stt_provider = "deepgram"` | `nova-2` |
+| `llm_provider = "anthropic"` | `claude-haiku-4-5` |
+| `llm_provider = "openai"` | `gpt-4o-mini` |
+| `llm_provider = "ollama"` | `llama3.2:3b` |
 
 ## Resilience
 

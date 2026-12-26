@@ -1,13 +1,14 @@
 import httpx
 
 _ENDPOINT = "https://api.deepgram.com/v1/listen"
+DEFAULT_MODEL = "nova-2"
 
 
 class DeepgramSTT:
     def __init__(
         self,
         api_key: str,
-        model: str = "nova-2",
+        model: str = DEFAULT_MODEL,
         language: str = "en",
         timeout_seconds: float = 30.0,
     ) -> None:
