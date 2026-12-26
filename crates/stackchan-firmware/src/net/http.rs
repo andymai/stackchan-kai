@@ -1309,7 +1309,7 @@ async fn handle_post_crash_clear(socket: &mut TcpSocket<'_>) -> Result<(), HttpE
 }
 
 /// `POST /sleep` — empty body. Drops eyes shut, head limp, LED ring
-/// dark, audio TX paused. Wake via `POST /wake`, MCP `wake`, any
+/// dark, no sound. Wake via `POST /wake`, MCP `wake`, any
 /// touch (`FT6336U` or `Si12T` body pads), or `AXP2101` short-press.
 async fn handle_post_sleep(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
     crate::sleep::SLEEP_SIGNAL.signal(crate::sleep::SleepState::Sleeping);

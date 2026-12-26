@@ -70,7 +70,7 @@ With `STACKCHAN.RON` on an SD card, the firmware starts Wi-Fi station mode and m
 - `GET /state` / `GET /state/stream`: snapshot or live SSE
 - `GET` / `PUT /settings`: persistent config with atomic SD writeback
 - `POST /emotion`, `/look-at`, `/look-at-point`, `/face-target`, `/reset`, `/speak`, `/volume`, `/mute`, `/mood`, `/palette`, `/head/offsets`, `/face-geometry`: runtime override and control
-- `POST /sleep` / `/wake`: collapse the avatar (eyes shut, head limp, LED dark, audio paused). To wake it, use the route, an MCP tool, any touch, or the side power button.
+- `POST /sleep` / `/wake`: collapse the avatar (eyes shut, head limp, LED dark, no sound). To wake it, use the route, an MCP tool, any touch, or the side power button.
 - `POST /listen`: voice capture that the operator starts (the same path as the wake word)
 - `POST /camera/mode` + `/camera/capture`, `GET /camera/snapshot`: switch the LCD between the camera preview and the avatar, trigger a frame, and fetch the last 320×240 RGB565 raster from SD
 - `POST /dance`: JSON keyframe stream for the `DancePlayer` modifier ([docs/dance.md](./docs/dance.md))

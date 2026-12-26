@@ -44,7 +44,7 @@ export function Gestures() {
       </div>
       <small>
         Gestures play a baked one-shot head + emotion script through the dance player. Sleep
-        drops the eyes shut, head limp, LED ring dark, and audio TX paused; wake via the Wake
+        drops the eyes shut, head limp, LED ring dark, and sound off; wake via the Wake
         button, any touch, or the power-key short-press. Runtime-only — sleep resets on reboot.
       </small>
     </section>
