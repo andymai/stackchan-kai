@@ -356,12 +356,12 @@ where
                 .with_mode(SpiMode::_0);
             spi.apply_config(&prime_cfg)
                 .map_err(|_| StorageError::Spi)?;
-            <Spi<'static, Blocking> as SpiBus>::write(&mut spi, &[0xFFu8; 10])
-                .map_err(|_| StorageError::Spi)?;
+            let primed = <Spi<'static, Blocking> as SpiBus>::write(&mut spi, &[0xFFu8; 10]);
             let lcd_cfg = SpiConfig::default()
                 .with_frequency(Rate::from_mhz(40))
                 .with_mode(SpiMode::_0);
             spi.apply_config(&lcd_cfg).map_err(|_| StorageError::Spi)?;
+            primed.map_err(|_| StorageError::Spi)?;
         }
         let sd_device = SdSpiDevice::new(bus, cs, Delay);
         let sd_card = SdCard::new(sd_device, Delay);

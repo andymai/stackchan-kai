@@ -201,14 +201,14 @@ where
         // signal reads the externally-driven level from the SD card.
         set_gpio35_oe_low();
 
-        self.cs.set_low().map_err(|_| SdSpiError::Cs)?;
+        let selected = self.cs.set_low().map_err(|_| SdSpiError::Cs);
 
         // Run each operation against the shared bus. We map every
         // bus-error variant to `SdSpiError::Spi` because the
         // upstream esp-hal `Error` doesn't carry actionable detail
         // for this layer; the operator triages through the wider
         // boot log.
-        let result = (|| -> Result<(), SdSpiError> {
+        let result = selected.and_then(|()| {
             for op in operations.iter_mut() {
                 match op {
                     Operation::Read(buf) => {
@@ -235,7 +235,7 @@ where
                 }
             }
             Ok(())
-        })();
+        });
 
         // CS high regardless of the result so we don't leave the SD
         // card selected on a partial failure.
