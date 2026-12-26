@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from stackchan_sidecar.companion import register_companion
@@ -150,6 +150,35 @@ def test_session_status_sse_route_resolves_against_app_state() -> None:
     # We can't safely consume the body in TestClient, so just check the
     # response object's media_type via a HEAD-style probe is impossible;
     # the route-registered assertion above covers the wire-up.
+
+
+def _session_status_frames(status: SessionStatus) -> AsyncIterator[bytes]:
+    app = _app_with_status(status)
+    route = next(r for r in app.routes if getattr(r, "path", None) == "/v1/session-status")
+
+    async def receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {"type": "http", "app": app, "query_string": b"", "headers": []}
+
+    async def frames() -> AsyncIterator[bytes]:
+        response = await route.endpoint(Request(scope, receive))  # type: ignore[attr-defined]
+        async for frame in response.body_iterator:
+            yield frame
+
+    return frames()
+
+
+async def test_session_status_stream_sends_change_made_between_reads() -> None:
+    status = SessionStatus()
+    frames = _session_status_frames(status)
+    assert b'"state":"idle"' in await anext(frames)
+
+    status.mark_thinking(request_id="r1", session_id="s1")
+    assert b'"state":"thinking"' in await anext(frames)
+
+    status.mark_failed(request_id="r1", session_id="s1", error="stt_failed")
+    assert b'"state":"idle"' in await anext(frames)
 
 
 def test_firmware_cmd_unknown_name_404s() -> None:

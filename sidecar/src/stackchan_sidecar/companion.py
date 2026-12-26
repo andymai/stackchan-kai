@@ -122,14 +122,19 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
         session_id = request.query_params.get("session_id")
 
         async def stream() -> AsyncIterator[bytes]:
-            yield _format_status(status.get(session_id))
+            sent: Snapshot | None = None
             while not await request.is_disconnected():
+                # `changed()` only reports transitions that occur during
+                # the wait, so compare with the last sent snapshot first.
+                current = status.get(session_id)
+                if current is not sent:
+                    sent = current
+                    yield _format_status(current)
+                    continue
                 try:
                     await asyncio.wait_for(status.changed(), timeout=2.0)
                 except TimeoutError:
                     yield b": keepalive\n\n"
-                    continue
-                yield _format_status(status.get(session_id))
 
         return StreamingResponse(
             stream(),
