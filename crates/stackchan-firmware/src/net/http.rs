@@ -861,6 +861,14 @@ async fn handle_put_settings(socket: &mut TcpSocket<'_>, body: &str) -> Result<(
     // and token so a dashboard form that submits unchanged secrets
     // doesn't clobber them.
     let new_config = stackchan_net::merge_settings_with_current(parsed_config, &snapshot_for_merge);
+    if let Err(e) = stackchan_net::config::validate_for_disk(&new_config) {
+        defmt::warn!(
+            "http: PUT /settings rejected after merge ({})",
+            defmt::Debug2Format(&e)
+        );
+        let body = format!("invalid settings: {e:?}\n");
+        return write_text(socket, 400, &body).await;
+    }
     let write_result =
         crate::storage::with_storage(|storage| storage.write_config(&new_config)).await;
     match write_result {

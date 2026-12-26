@@ -1825,6 +1825,36 @@ mod tests {
     }
 
     #[test]
+    fn put_body_that_clears_the_lmk_but_keeps_the_pmk_is_rejected() {
+        let current = full_config();
+        let body = render_settings_json(&current, true)
+            .unwrap()
+            .replace("\"lmk_hex\":\"***\"", "\"lmk_hex\":\"\"");
+        assert!(body.contains("\"pmk_hex\":\"***\""));
+        let result = parse_settings_json_with_current(&body, &current);
+        assert!(
+            matches!(result, Err(ConfigError::InvalidEspNowKey("lmk_hex"))),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn merged_config_without_a_stored_lmk_fails_the_disk_gate() {
+        let mut current = full_config();
+        current.esp_now.pmk_hex.clear();
+        current.esp_now.lmk_hex.clear();
+        let mut new = full_config();
+        new.esp_now.lmk_hex = ESP_NOW_KEY_REDACTED.to_string();
+        assert!(validate(&new).is_ok());
+
+        let merged = merge_settings_with_current(new, &current);
+        assert!(matches!(
+            crate::config::validate_for_disk(&merged),
+            Err(ConfigError::InvalidEspNowKey("lmk_hex"))
+        ));
+    }
+
+    #[test]
     fn merge_overwrites_every_secret_explicitly() {
         // Every redacted field has its own branch in
         // `merge_settings_with_current`; this test pins the
