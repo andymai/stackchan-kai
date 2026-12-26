@@ -1,0 +1,23 @@
+web/README.md
+  s_16e4c3aefa66e5::t_193e35e45d274e 43
+web/src/components/PosePad.tsx
+  s_16e4c3aefa66e5::t_c48596d88f79d0 1,3,9,35,38-44,47,55-56,58,62,64,84
+web/src/pose.ts
+  s_16e4c3aefa66e5::t_bda5e96714ca47 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d5f2d8506b9c5eb904837f3e9e3cf481ccf36d5a",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
