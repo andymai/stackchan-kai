@@ -126,9 +126,8 @@ impl Query {
 /// Seconds to wait before the next query, after `failures` failed syncs
 /// in a row.
 ///
-/// Doubles from [`FIRST_RETRY_SECS`] up to [`RESYNC_INTERVAL_SECS`], so
-/// a robot on a network without internet access does not send a query to
-/// each server every 30 s.
+/// Doubles from 30 s up to one hour, so a robot on a network without
+/// internet access does not send a query to each server every 30 s.
 #[must_use]
 pub fn next_sync_delay_secs(failures: u32) -> u32 {
     let Some(doublings) = failures.checked_sub(1) else {
