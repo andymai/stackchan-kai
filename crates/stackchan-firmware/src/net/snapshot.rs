@@ -17,6 +17,8 @@ use stackchan_core::head::Pose;
 use stackchan_core::{Decorator, Emotion, FaceGeometry, Mood};
 use stackchan_net::config::AudioConfig;
 
+use crate::sleep::SleepState;
+
 /// Battery snapshot — published by the power task.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BatterySnapshot {
@@ -134,6 +136,9 @@ pub struct AvatarSnapshot {
     /// `entity.face.geometry`; HTTP `POST /face-geometry` and MCP
     /// `set_face_geometry` update this through `FACE_GEOMETRY_SIGNAL`.
     pub face_geometry: FaceGeometry,
+    /// Operator-commanded sleep state. Mirrors
+    /// [`crate::sleep::current`].
+    pub sleep_state: SleepState,
     /// Outcome of the most recent agent-sidecar exchange, or `None`
     /// before the first listen→reply round-trip resolves.
     pub last_reply: Option<ReplySnapshot>,
@@ -167,6 +172,7 @@ impl AvatarSnapshot {
             && self.decorator == other.decorator
             && self.mood == other.mood
             && self.face_geometry == other.face_geometry
+            && self.sleep_state == other.sleep_state
             && self.last_reply == other.last_reply
     }
 }
@@ -184,6 +190,7 @@ impl Default for AvatarSnapshot {
             decorator: None,
             mood: Mood::Neutral,
             face_geometry: FaceGeometry::Default,
+            sleep_state: SleepState::Awake,
             last_reply: None,
         }
     }
@@ -212,6 +219,7 @@ pub static AVATAR_SNAPSHOT: Mutex<CriticalSectionRawMutex, core::cell::Cell<Avat
         decorator: None,
         mood: Mood::Neutral,
         face_geometry: FaceGeometry::Default,
+        sleep_state: SleepState::Awake,
         last_reply: None,
     }));
 
@@ -223,6 +231,7 @@ pub fn update_avatar(
     decorator: Option<Decorator>,
     mood: Mood,
     face_geometry: FaceGeometry,
+    sleep_state: SleepState,
 ) {
     AVATAR_SNAPSHOT.lock(|cell| {
         let mut s = cell.get();
@@ -232,6 +241,7 @@ pub fn update_avatar(
         s.decorator = decorator;
         s.mood = mood;
         s.face_geometry = face_geometry;
+        s.sleep_state = sleep_state;
         cell.set(s);
     });
 }

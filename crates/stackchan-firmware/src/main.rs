@@ -681,6 +681,7 @@ async fn render_task(
             entity.face.decorator.map(|d| d.kind),
             entity.mind.mood,
             entity.face.geometry,
+            sleep::current(),
         );
         // Push the latest snapshot to any connected SSE subscribers.
         // Throttled internally so a 30 Hz render doesn't firehose

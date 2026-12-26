@@ -39,6 +39,7 @@ export type AvatarSnapshot = {
   wifi: WifiSnapshot;
   audio: AudioState;
   camera_mode: boolean;
+  sleep_state: "awake" | "sleeping";
   last_reply: LastReply | null;
 };
 

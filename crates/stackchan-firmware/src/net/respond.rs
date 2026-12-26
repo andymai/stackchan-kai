@@ -134,6 +134,7 @@ pub(super) fn state_body(s: AvatarSnapshot) -> String {
 \"wifi\":{{\"connected\":{connected},\"ip\":{ip}}},\
 \"audio\":{{\"volume_pct\":{volume_pct},\"muted\":{muted}}},\
 \"camera_mode\":{camera_mode},\
+\"sleep_state\":\"{sleep_state}\",\
 \"last_reply\":{last_reply}\
 }}\n",
         emotion = s.emotion.wire_str(),
@@ -145,6 +146,7 @@ pub(super) fn state_body(s: AvatarSnapshot) -> String {
         volume_pct = s.audio.volume_pct,
         muted = s.audio.muted,
         camera_mode = s.camera_mode,
+        sleep_state = s.sleep_state.wire_str(),
     )
 }
 
