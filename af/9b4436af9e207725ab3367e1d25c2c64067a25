@@ -1,0 +1,25 @@
+crates/stackchan-firmware/src/net/sntp.rs
+  s_16e4c3aefa66e5::t_f1a06d32a0983d 18,134,141-152,204-205
+crates/stackchan-net/README.md
+  s_16e4c3aefa66e5::t_094a024f854baa 98
+crates/stackchan-net/src/lib.rs
+  s_16e4c3aefa66e5::t_f715676c38a13c 65
+crates/stackchan-net/src/sntp.rs
+  s_16e4c3aefa66e5::t_dfd3e587b00da1 1-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "af9b4436af9e207725ab3367e1d25c2c64067a25",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "unknown"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
