@@ -1,0 +1,23 @@
+design/README.md
+  s_16e4c3aefa66e5::t_a64442b3e652ca 13-16
+design/tokens.css
+  s_16e4c3aefa66e5::t_c9751b59df8873 114
+sidecar/web/index.html
+  s_16e4c3aefa66e5::t_d8f32f32f66b91 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4a9885ed8ea78ca275c392edb9387570e3f79172",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "unknown"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
