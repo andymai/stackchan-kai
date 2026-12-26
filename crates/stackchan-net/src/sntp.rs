@@ -1,8 +1,8 @@
-//! SNTP reply checks for the firmware's clock sync.
+//! SNTP reply checks and query schedule for the firmware's clock sync.
 //!
 //! The firmware task owns the UDP socket and the RTC. The rules that
-//! decide if a reply carries a usable time stay here for the host CI
-//! test path.
+//! decide if a reply carries a usable time, and when the next query
+//! goes out, stay here for the host CI test path.
 
 /// Length of an SNTP packet without extension fields (RFC 4330 §4).
 pub const PACKET_LEN: usize = 48;
@@ -10,6 +10,13 @@ pub const PACKET_LEN: usize = 48;
 /// Seconds between the NTP epoch (1900-01-01) and the Unix epoch
 /// (1970-01-01).
 const NTP_TO_UNIX_EPOCH_DELTA: u32 = 2_208_988_800;
+
+/// Wait after a successful sync. The BM8563's stock crystal drifts less
+/// than 30 s per day, so one query per hour is enough.
+const RESYNC_INTERVAL_SECS: u32 = 3_600;
+
+/// Wait after the first failed sync.
+const FIRST_RETRY_SECS: u32 = 30;
 
 /// Reasons a server reply carries no usable time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +61,22 @@ pub fn parse_reply(reply: &[u8]) -> Result<u32, ReplyError> {
         return Err(ReplyError::NoTimestamp);
     }
     Ok(ntp_secs.wrapping_sub(NTP_TO_UNIX_EPOCH_DELTA))
+}
+
+/// Seconds to wait before the next query, after `failures` failed syncs
+/// in a row.
+///
+/// Doubles from [`FIRST_RETRY_SECS`] up to [`RESYNC_INTERVAL_SECS`], so
+/// a robot on a network without internet access does not send a query to
+/// each server every 30 s.
+#[must_use]
+pub fn next_sync_delay_secs(failures: u32) -> u32 {
+    let Some(doublings) = failures.checked_sub(1) else {
+        return RESYNC_INTERVAL_SECS;
+    };
+    FIRST_RETRY_SECS
+        .saturating_mul(2_u32.saturating_pow(doublings))
+        .min(RESYNC_INTERVAL_SECS)
 }
 
 #[cfg(test)]
@@ -116,5 +139,17 @@ mod tests {
             parse_reply(&packet[..PACKET_LEN - 1]),
             Err(ReplyError::TooShort)
         );
+    }
+
+    #[test]
+    fn synced_clock_waits_an_hour() {
+        assert_eq!(next_sync_delay_secs(0), 3_600);
+    }
+
+    #[test]
+    fn failed_syncs_back_off_to_the_hourly_rate() {
+        let delays: Vec<u32> = (1..=9).map(next_sync_delay_secs).collect();
+        assert_eq!(delays, [30, 60, 120, 240, 480, 960, 1_920, 3_600, 3_600]);
+        assert_eq!(next_sync_delay_secs(u32::MAX), 3_600);
     }
 }

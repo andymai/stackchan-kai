@@ -1,6 +1,9 @@
 //! `SNTPv4` client task: queries one of `time.sntp_servers` on every
 //! Wi-Fi link-up, decodes the transmit-timestamp seconds, and writes
-//! the result into the BM8563 RTC. Re-syncs hourly.
+//! the result into the BM8563 RTC.
+//!
+//! Re-syncs hourly while the link stays up, and sooner after a failed
+//! sync.
 //!
 //! No external SNTP crate — the wire format is small (48 bytes per
 //! direction, fixed layout per RFC 4330) and a hand-rolled
@@ -10,23 +13,19 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use bm8563::{Bm8563, DateTime};
+use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
 use embassy_net::dns::DnsQueryType;
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_time::{Duration, Timer, with_timeout};
 use embedded_hal_async::i2c::I2c as AsyncI2c;
-use stackchan_net::sntp::{PACKET_LEN, parse_reply};
+use stackchan_net::sntp::{PACKET_LEN, next_sync_delay_secs, parse_reply};
 
 use super::wifi::{WIFI_LINK_WATCH, WifiLinkState};
 
 /// Per-server timeout. Each candidate gets this long to answer before
 /// we move on to the next entry in `time.sntp_servers`.
 const PER_SERVER_TIMEOUT_SECS: u64 = 5;
-
-/// Re-sync cadence after a successful sync. Hourly is enough — the
-/// BM8563's stock crystal drifts <30 s/day. Re-syncs also fire on every
-/// `WIFI_LINK_WATCH::Connected` transition (handled by the outer loop).
-const RESYNC_INTERVAL_SECS: u64 = 3_600;
 
 /// Concrete shared-I²C handle the firmware threads through every async
 /// I²C consumer. Mirrors the alias `board::SharedI2c` but local to the
@@ -73,40 +72,44 @@ pub async fn sntp_task(stack: Stack<'static>, rtc_bus: SharedI2cBus, servers: Ve
         );
     }
 
-    // Seed with the current value (or wait for the first publish);
-    // every subsequent iteration waits on `.changed()` for the next
-    // transition, matching the original "sync once per link cycle"
-    // design.
+    // Seed with the current value (or wait for the first publish).
     let mut state = link.get().await;
+    let mut failures: u32 = 0;
     loop {
-        if matches!(state, WifiLinkState::Connected) {
-            // Give DHCP a moment to settle once the link is up.
-            // Without an assigned address the UDP socket can't
-            // route the request.
-            Timer::after(Duration::from_secs(1)).await;
-
-            let mut socket =
-                UdpSocket::new(stack, &mut rx_meta, &mut rx_buf, &mut tx_meta, &mut tx_buf);
-            match socket.bind(0) {
-                Ok(()) => {
-                    let synced = try_sync_once(&stack, &socket, &servers, &mut rtc).await;
-                    socket.close();
-                    if synced {
-                        sleep_until_resync().await;
-                    } else {
-                        // No server answered — back off briefly
-                        // before the next attempt rather than
-                        // busy-looping the link signal.
-                        Timer::after(Duration::from_secs(30)).await;
-                    }
-                }
-                Err(e) => {
-                    defmt::warn!("sntp: bind failed ({:?})", e);
-                    sleep_until_resync().await;
-                }
-            }
+        if !matches!(state, WifiLinkState::Connected) {
+            state = link.changed().await;
+            failures = 0;
+            continue;
         }
-        state = link.changed().await;
+
+        // Give DHCP a moment to settle once the link is up.
+        // Without an assigned address the UDP socket can't
+        // route the request.
+        Timer::after(Duration::from_secs(1)).await;
+
+        let mut socket =
+            UdpSocket::new(stack, &mut rx_meta, &mut rx_buf, &mut tx_meta, &mut tx_buf);
+        let synced = match socket.bind(0) {
+            Ok(()) => try_sync_once(&stack, &socket, &servers, &mut rtc).await,
+            Err(e) => {
+                defmt::warn!("sntp: bind failed ({:?})", e);
+                false
+            }
+        };
+        socket.close();
+        failures = if synced {
+            0
+        } else {
+            failures.saturating_add(1)
+        };
+
+        let delay_secs = next_sync_delay_secs(failures);
+        defmt::debug!("sntp: next sync in {=u32} s", delay_secs);
+        let timer = Timer::after(Duration::from_secs(u64::from(delay_secs)));
+        if let Either::Second(next) = select(timer, link.changed()).await {
+            state = next;
+            failures = 0;
+        }
     }
 }
 
@@ -205,12 +208,6 @@ const fn build_sntp_request() -> [u8; PACKET_LEN] {
     let mut req = [0u8; PACKET_LEN];
     req[0] = 0b0010_0011; // LI=0, VN=4, Mode=3 (client)
     req
-}
-
-/// Sleep until the hourly re-sync, but wake immediately if the link
-/// state changes (cleared by the outer loop).
-async fn sleep_until_resync() {
-    Timer::after(Duration::from_secs(RESYNC_INTERVAL_SECS)).await;
 }
 
 /// Idle path for the no-servers configuration.

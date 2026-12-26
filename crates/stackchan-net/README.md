@@ -95,7 +95,7 @@ a [`ConfigError`] up to a panic — it logs and uses defaults.
 | [`crash_latch`](src/crash_latch.rs)   | Encoder / decoder for the firmware's persistent crash latch (lives in RTC fast RAM across resets; decoded on next boot and written to `/sd/CRASH.LOG`) |
 | [`mdns_pose`](src/mdns_pose.rs)       | Throttling decision + TXT key formatting for the mDNS responder's live `yaw=` / `pitch=` advertisement. The embassy task itself lives in firmware; the pure logic stays here for the host CI test path |
 | [`dance`](src/dance.rs)               | JSON parser for `POST /dance`; the [`DanceScript`] schema and the player modifier live in `stackchan-core` so the player stays driver-agnostic |
-| [`sntp`](src/sntp.rs)                 | Checks on an SNTP server reply (mode, leap indicator, stratum, timestamp) and the shift to Unix seconds. The UDP exchange and the RTC write live in the firmware |
+| [`sntp`](src/sntp.rs)                 | Checks on an SNTP server reply (mode, leap indicator, stratum, timestamp), the shift to Unix seconds, and the wait before the next query. The UDP exchange and the RTC write live in the firmware |
 | [`error`](src/error.rs)               | [`ConfigError`] — parse, serialize, and validation variants |
 
 `tests/golden_config.rs` + `tests/fixtures/*.ron` cover round-trip
