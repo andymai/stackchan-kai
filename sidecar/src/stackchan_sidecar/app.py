@@ -344,6 +344,16 @@ def create_app(
             )
         stt_ms = int((time.perf_counter() - t_stt0) * 1000)
 
+        if not transcript.strip():
+            return _failure(
+                ErrorCode.NO_SPEECH,
+                request_id=request_id,
+                session_id=session_id,
+                status=200,
+                session_status=session_status,
+                extra={"stt_ms": stt_ms},
+            )
+
         history = store.get_history(session_id, persona_name)
         t_llm0 = time.perf_counter()
         try:

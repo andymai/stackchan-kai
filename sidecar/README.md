@@ -28,8 +28,9 @@ defensively. `emotion` is one of `neutral`, `happy`, `sleepy`, `surprised`,
 `sad`, `angry`. Unknown values fall back to `neutral`.
 
 On a graceful failure (provider timeout, transient error exhausted retries,
-LLM tool-use parse failure) the sidecar still returns 200 with the same
-envelope plus an `error` member, so the firmware lands a meaningful toast:
+LLM tool-use parse failure, no speech in the audio) the sidecar still returns
+200 with the same envelope plus an `error` member, so the firmware lands a
+meaningful toast:
 
 ```json
 {
@@ -90,6 +91,9 @@ head -c 32000 /dev/zero | curl -s \
   --data-binary @- \
   http://localhost:8080/v1/listen | jq
 ```
+
+Silence has no speech in it, so the reply has the error code `no_speech` and the
+LLM gets no call. POST a recording of a voice to test the LLM too.
 
 ## Personas
 
