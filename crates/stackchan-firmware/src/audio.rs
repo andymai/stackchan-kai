@@ -924,11 +924,12 @@ async fn run_rms_loop<BUFFER>(
                 byte_carry = None;
                 // Discard the in-flight frame: continuing to fill it
                 // after a DMA gap would splice pre- and post-gap
-                // samples into a single AudioFrame with no sequence
-                // discontinuity for the consumer to detect. Drop the
-                // partial frame on the floor instead — the next frame
-                // boundary lines up with the resync.
+                // samples into a single AudioFrame. Drop the partial
+                // frame on the floor instead — the next frame boundary
+                // lines up with the resync, and the skipped sequence
+                // number shows the gap to the consumer.
                 frame_pos = 0;
+                frame_sequence = frame_sequence.wrapping_add(1);
                 Timer::after(Duration::from_millis(10)).await;
                 continue;
             }
