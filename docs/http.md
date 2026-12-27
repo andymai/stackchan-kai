@@ -73,9 +73,6 @@ other reads are always unauthenticated. `POST /firmware/update`,
 token even when `auth.token` is empty, and answer `401` until one is
 configured.
 
-With an empty `auth.token`, any client on the LAN can read the Wi-Fi
-password from `GET /settings/backup`.
-
 ## Live state
 
 ```
