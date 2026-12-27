@@ -35,7 +35,7 @@ use esp_hal::spi::Mode as SpiMode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 
-use crate::sd_spi::SdSpiDevice;
+use crate::sd_spi::{LCD_SCK_HZ, SD_INIT_HZ, SdSpiDevice};
 
 /// Concrete `Storage` instantiation used by the firmware. CS is the
 /// SD chip-select pin (GPIO4 on CoreS3).
@@ -280,6 +280,8 @@ pub enum StorageError {
     /// logged via `defmt::Debug2Format` at the call site, not carried
     /// here.
     Decode,
+    /// The config did not render to RON.
+    Encode,
 }
 
 /// Stub `TimeSource` — embedded-sdmmc requires one to stamp FAT
@@ -353,13 +355,13 @@ where
         {
             let mut spi = bus.borrow_mut();
             let prime_cfg = SpiConfig::default()
-                .with_frequency(Rate::from_hz(400_000))
+                .with_frequency(Rate::from_hz(SD_INIT_HZ))
                 .with_mode(SpiMode::_0);
             spi.apply_config(&prime_cfg)
                 .map_err(|_| StorageError::Spi)?;
             let primed = <Spi<'static, Blocking> as SpiBus>::write(&mut spi, &[0xFFu8; 10]);
             let lcd_cfg = SpiConfig::default()
-                .with_frequency(Rate::from_mhz(40))
+                .with_frequency(Rate::from_hz(LCD_SCK_HZ))
                 .with_mode(SpiMode::_0);
             spi.apply_config(&lcd_cfg).map_err(|_| StorageError::Spi)?;
             primed.map_err(|_| StorageError::Spi)?;
@@ -434,10 +436,10 @@ where
     /// # Errors
     ///
     /// [`StorageError::Write`] on any underlying write failure,
-    /// [`StorageError::Decode`] if the round-trip render itself
-    /// fails (should not happen with a well-formed `Config`).
+    /// [`StorageError::Encode`] if the render itself fails (should
+    /// not happen with a well-formed `Config`).
     pub fn write_config(&mut self, config: &stackchan_net::Config) -> Result<(), StorageError> {
-        let rendered = stackchan_net::render_ron_bare(config).map_err(|_| StorageError::Decode)?;
+        let rendered = stackchan_net::render_ron_bare(config).map_err(|_| StorageError::Encode)?;
         // Stage to an 8.3 name we can create, then overwrite STACKCHAN.RON in
         // place by its resolved short name. embedded-sdmmc can't *create* a
         // long-named file, so writeback updates an existing config — the
@@ -954,13 +956,13 @@ where
         let staged: Vec<u8> = {
             let src = root
                 .open_file_in_dir(from, Mode::ReadOnly)
-                .map_err(|_| StorageError::Write)?;
+                .map_err(|_| StorageError::FileNotFound)?;
             let len = src.length();
             if len > MAX_CONFIG_BYTES {
                 return Err(StorageError::TooLarge);
             }
             let mut buf = alloc::vec![0u8; len as usize];
-            let n = src.read(&mut buf).map_err(|_| StorageError::Write)?;
+            let n = src.read(&mut buf).map_err(|_| StorageError::Read)?;
             buf.truncate(n);
             buf
         };
@@ -976,11 +978,6 @@ where
         // Best-effort delete; if the staging file is missing we still
         // succeeded at the atomic-copy goal.
         let _ = root.delete_entry_in_dir(from);
-
-        // Defeat the unused-variable hint without an explicit drop —
-        // `staged` is a `Vec` we explicitly want to release at end of
-        // scope, after the destination write completed.
-        drop(staged);
         Ok(())
     }
 }

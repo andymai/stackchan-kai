@@ -47,20 +47,19 @@ use esp_hal::spi::Mode as SpiMode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 
-/// LCD's SPI2 SCK rate, set at LCD bring-up in `main.rs`. Must match
-/// the `Rate::from_mhz(40)` in `crates/stackchan-firmware/src/main.rs`
-/// — we restore the bus to this rate at the end of every SD
-/// transaction so subsequent LCD `RefCellDevice` blits see the bus at
-/// the right speed. A mismatch here doesn't fail to compile; it just
-/// silently slows the LCD on every frame.
-const LCD_SCK_HZ: u32 = 40_000_000;
+/// LCD's SPI2 SCK rate, set at LCD bring-up in `main.rs`. We restore
+/// the bus to this rate at the end of every SD transaction so
+/// subsequent LCD `RefCellDevice` blits see the bus at the right speed.
+pub const LCD_SCK_HZ: u32 = 40_000_000;
 
 /// SD-card SCK rate during init (CMD0 / CMD8 / ACMD41 / CMD58
-/// negotiation). The SD spec mandates ≤ 400 kHz before the card
+/// negotiation).
+///
+/// The SD spec mandates ≤ 400 kHz before the card
 /// enters data state; running faster causes the init handshake to
 /// drop bits and `embedded-sdmmc` to spin in its retry loop at
 /// `sdcard::mod::424`. Confirmed against `SanDisk` High Endurance 32 GB.
-const SD_INIT_HZ: u32 = 400_000;
+pub const SD_INIT_HZ: u32 = 400_000;
 
 /// SD-card SCK rate after init succeeds. 25 MHz is "default speed"
 /// per the SD spec — every SD card is required to support it in SPI

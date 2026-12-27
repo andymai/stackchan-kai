@@ -1137,7 +1137,7 @@ async fn main(spawner: Spawner) -> ! {
     //   RST  = AW9523 P1_1 (handled above — mipidsi sees `NoResetPin`)
     //   BL   = AXP2101 BLDO1 (handled by `enable_lcd_rails`)
     let spi_cfg = SpiConfig::default()
-        .with_frequency(Rate::from_mhz(40))
+        .with_frequency(Rate::from_hz(stackchan_firmware::sd_spi::LCD_SCK_HZ))
         .with_mode(SpiMode::_0);
     let spi_bus = match Spi::new(peripherals.SPI2, spi_cfg) {
         Ok(bus) => bus
