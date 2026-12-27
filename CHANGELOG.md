@@ -296,9 +296,9 @@ section summarises the milestone work in human terms.
 
 - Modifier registry capacity bumped to accommodate the new
   symbolic-overlay and fallback-gaze modifiers.
-- Greptile-driven post-merge fix on the ESP-NOW TX path: the
-  dispatcher no longer starves under inbound traffic and no longer
-  latches a NaN pose into the delta-comparison cache.
+- ESP-NOW TX path: the dispatcher no longer starves under inbound
+  traffic and no longer latches a NaN pose into the delta-comparison
+  cache.
 - Python sidecar + web dashboard hardening. `SessionStatus` is
   now keyed by `session_id` so two firmware units posting to the
   same sidecar don't clobber each other's `thinking` / `done`

@@ -24,7 +24,7 @@ import json
 import logging
 import re
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from pathlib import Path
 from typing import Any
 
@@ -204,14 +204,21 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
         session_id = request.query_params.get("session_id")
 
         async def stream() -> AsyncGenerator[bytes]:
-            yield _format_status(status.get(session_id))
+            sent: Snapshot | None = None
             while not await request.is_disconnected():
-                try:
-                    await asyncio.wait_for(status.changed(), timeout=2.0)
-                except TimeoutError:
-                    yield b": keepalive\n\n"
+                # `changed()` only reports transitions that occur during
+                # the wait, so compare with the last sent snapshot first.
+                current = status.get(session_id)
+                if current is not sent:
+                    sent = current
+                    yield _format_status(current)
                     continue
-                yield _format_status(status.get(session_id))
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(status.changed(), timeout=2.0)
+                # `until_session_ends` looks at the sign-in once per frame, so a
+                # change of a different robot must send a frame too.
+                if status.get(session_id) is sent:
+                    yield b": keepalive\n\n"
 
         return StreamingResponse(
             until_session_ends(request, stream()),

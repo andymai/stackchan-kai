@@ -3,9 +3,11 @@ import asyncio
 import numpy as np
 from faster_whisper import WhisperModel
 
+DEFAULT_MODEL = "base.en"
+
 
 class FasterWhisperSTT:
-    def __init__(self, model_name: str = "base.en", device: str = "cpu") -> None:
+    def __init__(self, model_name: str = DEFAULT_MODEL, device: str = "cpu") -> None:
         self._model = WhisperModel(model_name, device=device, compute_type="int8")
 
     async def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> str:

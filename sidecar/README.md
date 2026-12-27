@@ -28,8 +28,9 @@ defensively. `emotion` is one of `neutral`, `happy`, `sleepy`, `surprised`,
 `sad`, `angry`. Unknown values fall back to `neutral`.
 
 On a graceful failure (provider timeout, transient error exhausted retries,
-LLM tool-use parse failure) the sidecar still returns 200 with the same
-envelope plus an `error` member, so the firmware lands a meaningful toast:
+LLM tool-use parse failure, empty transcript) the sidecar still returns
+200 with the same envelope plus an `error` member, so the firmware lands a
+meaningful toast:
 
 ```json
 {
@@ -94,6 +95,11 @@ head -c 32000 /dev/zero | curl -s \
   --data-binary @- \
   http://localhost:8080/v1/listen | jq
 ```
+
+The request sends silence. The default provider, `faster_whisper`, gives an
+empty transcript for it, so the reply has the error code `no_speech` and the LLM
+gets no call. POST a recording of a voice to test the LLM too. With `openai` or
+`deepgram`, the LLM gets a call when the service returns words for silence.
 
 ## Personas
 
@@ -206,7 +212,17 @@ its own credential requirement.
   a JSON object `{"short", "full", "emotion"}` rather than relying on tool-use,
   which is still uneven across local models.
 
-`stt_model` and `llm_model` apply to whichever provider is selected.
+`stt_model` and `llm_model` apply to whichever provider is selected. Leave them
+unset to use the default model of that provider:
+
+| Provider | Default model |
+|---|---|
+| `stt_provider = "faster_whisper"` | `base.en` |
+| `stt_provider = "openai"` | `whisper-1` |
+| `stt_provider = "deepgram"` | `nova-2` |
+| `llm_provider = "anthropic"` | `claude-haiku-4-5` |
+| `llm_provider = "openai"` | `gpt-4o-mini` |
+| `llm_provider = "ollama"` | `llama3.2:3b` |
 
 ## Resilience
 

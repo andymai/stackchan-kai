@@ -827,9 +827,9 @@ pub fn parse_camera_mode(body: &str) -> Result<bool, JsonError> {
 ///
 /// Used by `POST /behavior` and the MCP `set_behavior_flag` tool to
 /// describe a single-field mutation without a full settings PUT.
-/// Restricted to the live-applicable booleans — flags that take
-/// effect on the next render tick without a reboot. Reboot-only
-/// fields (`wake_word_*`) stay behind `PUT /settings`.
+/// Restricted to the plain on/off flags. The change takes effect on
+/// the next boot (see [`Self::requires_reboot`]). Tuning fields such
+/// as `wake_word_*` stay behind `PUT /settings`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BehaviorFlagUpdate {

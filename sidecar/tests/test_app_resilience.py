@@ -178,6 +178,34 @@ def test_llm_parse_failure(
     assert body["error"]["code"] == "llm_parse_failed"
 
 
+@pytest.mark.parametrize("transcript", ["", "  \n"])
+def test_no_speech_skips_llm_and_history(
+    fast_settings: Settings,
+    fake_llm: FakeLLM,
+    auth_headers: dict[str, str],
+    pcm_payload: bytes,
+    transcript: str,
+) -> None:
+    stt = FakeSTT(transcript)
+    app = create_app(fast_settings, stt, fake_llm)
+    headers = {**auth_headers, "Content-Type": _AUDIO_CT, "X-Session-Id": "sess-1"}
+    with TestClient(app) as c:
+        r = c.post("/v1/listen", content=pcm_payload, headers=headers)
+        assert fake_llm.calls == []
+        assert app.state.session_status.get("sess-1").state == "idle"
+
+        stt.transcript = "hello"
+        c.post("/v1/listen", content=pcm_payload, headers=headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["error"] == {"code": "no_speech", "stage": "stt"}
+    assert body["emotion"] == "neutral"
+    # The firmware reports an empty `text` as a failed POST.
+    assert body["text"]
+    _, _, _, history = fake_llm.calls[0]
+    assert history == []
+
+
 def test_audio_rate_unsupported(
     client: TestClient,
     auth_headers: dict[str, str],

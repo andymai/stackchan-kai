@@ -11,30 +11,47 @@ from .tts import TTSProvider
 
 def _build_stt(settings: Settings) -> STTProvider:
     if settings.stt_provider == "openai":
-        from .stt.openai_whisper import OpenAIWhisperSTT
+        from .stt import openai_whisper
 
-        return OpenAIWhisperSTT(api_key=settings.openai_api_key, model=settings.stt_model)
+        return openai_whisper.OpenAIWhisperSTT(
+            api_key=settings.openai_api_key,
+            model=settings.stt_model or openai_whisper.DEFAULT_MODEL,
+        )
     if settings.stt_provider == "deepgram":
-        from .stt.deepgram import DeepgramSTT
+        from .stt import deepgram
 
-        return DeepgramSTT(api_key=settings.deepgram_api_key, model=settings.stt_model)
-    from .stt.faster_whisper import FasterWhisperSTT
+        return deepgram.DeepgramSTT(
+            api_key=settings.deepgram_api_key,
+            model=settings.stt_model or deepgram.DEFAULT_MODEL,
+        )
+    from .stt import faster_whisper
 
-    return FasterWhisperSTT(model_name=settings.stt_model)
+    return faster_whisper.FasterWhisperSTT(
+        model_name=settings.stt_model or faster_whisper.DEFAULT_MODEL,
+    )
 
 
 def _build_llm(settings: Settings) -> LLMProvider:
     if settings.llm_provider == "openai":
-        from .llm.openai import OpenAILLM
+        from .llm import openai
 
-        return OpenAILLM(api_key=settings.openai_api_key, model=settings.llm_model)
+        return openai.OpenAILLM(
+            api_key=settings.openai_api_key,
+            model=settings.llm_model or openai.DEFAULT_MODEL,
+        )
     if settings.llm_provider == "ollama":
-        from .llm.ollama import OllamaLLM
+        from .llm import ollama
 
-        return OllamaLLM(host=settings.ollama_host, model=settings.llm_model)
-    from .llm.anthropic import AnthropicLLM
+        return ollama.OllamaLLM(
+            host=settings.ollama_host,
+            model=settings.llm_model or ollama.DEFAULT_MODEL,
+        )
+    from .llm import anthropic
 
-    return AnthropicLLM(api_key=settings.anthropic_api_key, model=settings.llm_model)
+    return anthropic.AnthropicLLM(
+        api_key=settings.anthropic_api_key,
+        model=settings.llm_model or anthropic.DEFAULT_MODEL,
+    )
 
 
 def _build_tts(settings: Settings) -> TTSProvider:

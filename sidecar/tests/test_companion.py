@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import re
 import time
 import typing
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -10,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from starlette.types import Message, Scope
 
 from stackchan_sidecar.companion import register_companion
 from stackchan_sidecar.config import Settings
@@ -496,6 +499,45 @@ def test_session_status_sse_route_resolves_against_app_state() -> None:
     # We can't safely consume the body in TestClient, so just check the
     # response object's media_type via a HEAD-style probe is impossible;
     # the route-registered assertion above covers the wire-up.
+
+
+async def test_session_status_stream_sends_change_made_between_reads() -> None:
+    status = SessionStatus()
+    app = _app_with_status(status)
+    with TestClient(app) as c:
+        session = _new_session(c)
+    page_closed = asyncio.Event()
+    # Each step runs while the stream waits for the page to take a frame.
+    steps: list[Callable[[], None]] = [
+        lambda: status.mark_thinking(request_id="r1", session_id="s1"),
+        lambda: status.mark_failed(request_id="r1", session_id="s1", error="stt_failed"),
+        page_closed.set,
+    ]
+    codes: list[int] = []
+    frames: list[bytes] = []
+
+    async def receive() -> Message:
+        await page_closed.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            codes.append(message["status"])
+        elif message["body"]:
+            frames.append(message["body"])
+            steps.pop(0)()
+
+    scope: Scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/v1/session-status",
+        "query_string": b"",
+        "headers": [(b"host", b"testserver"), (b"cookie", session["Cookie"].encode())],
+    }
+    await app(scope, receive, send)
+    assert codes == [200]
+    states = re.findall(rb'"state":"(\w+)"', b"".join(frames))
+    assert states == [b"idle", b"thinking", b"idle"]
 
 
 def test_firmware_cmd_unknown_name_404s() -> None:

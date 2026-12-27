@@ -35,6 +35,7 @@ class ErrorCode(StrEnum):
     AUDIO_TOO_LARGE = "audio_too_large"
     STT_TIMEOUT = "stt_timeout"
     STT_FAILED = "stt_failed"
+    NO_SPEECH = "no_speech"
     LLM_TIMEOUT = "llm_timeout"
     LLM_FAILED = "llm_failed"
     LLM_PARSE_FAILED = "llm_parse_failed"
@@ -78,6 +79,9 @@ _FAILURES: dict[ErrorCode, FailureKind] = {
     ),
     ErrorCode.STT_FAILED: FailureKind(
         ErrorCode.STT_FAILED, Stage.STT, "hearing's wonky, try again"
+    ),
+    ErrorCode.NO_SPEECH: FailureKind(
+        ErrorCode.NO_SPEECH, Stage.STT, "didn't hear anything", Emotion.NEUTRAL
     ),
     ErrorCode.LLM_TIMEOUT: FailureKind(
         ErrorCode.LLM_TIMEOUT, Stage.LLM, "thinking too hard, try again"

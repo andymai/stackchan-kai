@@ -14,8 +14,9 @@ class Settings(BaseSettings):
 
     host: str = "0.0.0.0"
     port: int = 8080
-    stt_model: str = "base.en"
-    llm_model: str = "claude-haiku-4-5"
+    # Unset means the default model of the selected provider.
+    stt_model: str | None = None
+    llm_model: str | None = None
     persona: str = "stack-chan"
     personas_dir: Path = Path("./personas")
     log_level: str = "INFO"
