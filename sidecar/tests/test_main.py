@@ -2,6 +2,7 @@ import os
 import sys
 import types
 
+import httpx
 import pytest
 
 from stackchan_sidecar.__main__ import _build_llm, _build_stt
@@ -73,3 +74,39 @@ def test_stt_uses_provider_model_unless_configured(provider: str, expected: str)
     assert _model_name(_build_stt(_settings(stt_provider=provider))) == expected
     custom = _settings(stt_provider=provider, stt_model="custom-model")
     assert _model_name(_build_stt(custom)) == "custom-model"
+
+
+@pytest.mark.parametrize(("configured", "expected"), [({}, "en"), ({"stt_language": "ja"}, "ja")])
+@pytest.mark.parametrize("provider", ["faster_whisper", "openai", "deepgram"])
+async def test_stt_sends_configured_language(
+    monkeypatch: pytest.MonkeyPatch, provider: str, configured: dict[str, str], expected: str
+) -> None:
+    stt = _build_stt(_settings(stt_provider=provider, **configured))
+    sent: list[object] = []
+
+    if provider == "faster_whisper":
+
+        def transcribe(*_: object, **kwargs: object) -> tuple[list[object], None]:
+            sent.append(kwargs["language"])
+            return [], None
+
+        monkeypatch.setattr(stt._model, "transcribe", transcribe, raising=False)  # type: ignore[attr-defined]
+    elif provider == "openai":
+
+        async def create(**kwargs: object) -> types.SimpleNamespace:
+            sent.append(kwargs["language"])
+            return types.SimpleNamespace(text="")
+
+        monkeypatch.setattr(stt._client.audio.transcriptions, "create", create)  # type: ignore[attr-defined]
+    else:
+
+        async def post(
+            _self: httpx.AsyncClient, url: str, *, params: dict[str, str], **_: object
+        ) -> httpx.Response:
+            sent.append(params["language"])
+            return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", post)
+
+    await stt.transcribe(b"\x00\x00" * 800)
+    assert sent == [expected]

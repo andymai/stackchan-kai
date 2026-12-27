@@ -224,6 +224,11 @@ unset to use the default model of that provider:
 | `llm_provider = "openai"` | `gpt-4o-mini` |
 | `llm_provider = "ollama"` | `llama3.2:3b` |
 
+`stt_language` is the language that you speak to the robot, as a two-letter code
+such as `ja` (default `en`). It applies to each STT provider. The default
+`faster_whisper` model `base.en` knows only English, so for a different language
+set `stt_model` too, for example to `base`.
+
 ## Resilience
 
 Each upstream call (STT, LLM) runs under a per-stage `asyncio.wait_for`

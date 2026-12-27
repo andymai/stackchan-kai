@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     # Unset means the default model of the selected provider.
     stt_model: str | None = None
     llm_model: str | None = None
+    stt_language: str = "en"
     persona: str = "stack-chan"
     personas_dir: Path = Path("./personas")
     log_level: str = "INFO"
