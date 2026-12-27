@@ -479,8 +479,16 @@ the new config goes to `/sd/STACKCHAN.NEW`, gets copied onto
 `/sd/STACKCHAN.RON`, and the staging file is removed. Mid-write
 power loss leaves the old file intact.
 
-The firmware does **not** tear down Wi-Fi on save — that would drop
-the operator's HTTP session if the SSID changed. Reboot to apply.
+New values for `wifi.ssid` and `wifi.psk` apply at once: the firmware
+drops the link and connects with the new credentials, so the client can
+miss the answer. A new `auth.token` applies to the next request.
+
+`reboot_required` is `true` when a changed block is read only at boot:
+`mdns`, `time`, `tracker`, or `behavior`. Two more blocks need a restart,
+but the flag does not report them: `head` and `esp_now`. A changed
+`audio` block shows in `GET /state` at once, but the speaker keeps its
+level until a restart. Use `POST /volume` and `POST /mute` for a live
+change.
 
 ### Crafting a config offline
 
@@ -583,9 +591,10 @@ SD is intentional: the dashboard works on a card-less device.
 ## Auth
 
 Write routes (`PUT`, all `POST`) accept an optional bearer token.
-Token is stored in `auth.token` of the persisted config and read
-once at boot into a snapshot the HTTP handler consults on every
-write request. Empty token (default) disables the gate; non-empty
+Token is stored in `auth.token` of the persisted config. The HTTP
+handler reads it from an in-memory snapshot on every write request,
+and `PUT /settings` updates that snapshot, so a new token applies to
+the next request. Empty token (default) disables the gate; non-empty
 token requires `Authorization: Bearer <token>` and returns `401` on
 mismatch.
 
@@ -612,14 +621,13 @@ $ curl -X PUT http://stackchan.local/settings \
        -H 'Content-Type: application/json' \
        -d '{"wifi":{...},"mdns":{...},"time":{...},
             "auth":{"token":"s3cret"}}'
-$ # reboot the device — Wi-Fi keeps the boot config until restart
 ```
 
 The dashboard at `GET /` reads the configured token from
 `localStorage` and prompts the operator on its first `401`. The
 typed value is persisted to the device on `PUT /settings` *and* to
 `localStorage`, so a freshly configured browser keeps writing
-without re-prompting until the device reboots.
+without re-prompting.
 
 ## Security
 
