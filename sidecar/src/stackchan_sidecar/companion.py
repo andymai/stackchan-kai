@@ -101,6 +101,9 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
         except HTTPException:
             await asyncio.sleep(_FAILED_LOGIN_DELAY_SECONDS)
             raise
+        # Uvicorn reports `http` behind an HTTPS proxy that it does not
+        # trust, but the browser sends the scheme of the page in Origin.
+        page_is_https = request.headers.get("origin", "").startswith("https://")
         response = Response(status_code=204)
         response.set_cookie(
             _SESSION_COOKIE,
@@ -108,7 +111,7 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
             max_age=_SESSION_MAX_AGE_SECONDS,
             httponly=True,
             samesite="strict",
-            secure=request.url.scheme == "https",
+            secure=page_is_https or request.url.scheme == "https",
         )
         return response
 

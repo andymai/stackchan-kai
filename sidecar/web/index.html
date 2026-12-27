@@ -71,7 +71,7 @@
         <div id="chips" class="chips" role="toolbar" aria-label="Emotion presets"></div>
       </div>
 
-      <dialog id="login" class="login" aria-labelledby="login-title">
+      <dialog id="login" class="login" closedby="none" aria-labelledby="login-title">
         <form id="login-form" class="login-form">
           <h1 id="login-title" class="login-title">Sidecar token</h1>
           <p id="login-help" class="login-help">
@@ -85,8 +85,8 @@
             autocomplete="current-password"
             aria-labelledby="login-title"
             aria-describedby="login-help login-error"
-            pattern="\s*[!-~]+\s*"
-            title="A token has only ASCII letters, digits, and symbols, with no spaces."
+            pattern="\s*[!-~][ -~]*\s*"
+            title="A token has only ASCII letters, digits, symbols, and spaces."
             required
             autofocus
           />

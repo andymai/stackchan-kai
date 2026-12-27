@@ -211,6 +211,19 @@ def test_login_over_https_sets_secure_cookie() -> None:
     assert "Secure" in r.headers["set-cookie"]
 
 
+def test_login_from_https_page_behind_http_proxy_sets_secure_cookie(companion: TestClient) -> None:
+    r = _login(companion, Origin="https://testserver")
+    assert r.status_code == 204
+    assert "Secure" in r.headers["set-cookie"]
+
+
+def test_token_with_inner_spaces_signs_in() -> None:
+    app = FastAPI()
+    register_companion(app, _settings(SIDECAR_BEARER_TOKEN="correct horse battery"))
+    with TestClient(app) as c:
+        assert _login(c, token="correct horse battery").status_code == 204
+
+
 def test_login_with_wrong_token_waits_and_sets_no_cookie(
     companion: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
