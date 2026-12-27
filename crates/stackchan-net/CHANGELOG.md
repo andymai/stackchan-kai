@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.3](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.2...stackchan-net-v0.18.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **http:** apply the token rule of /restart to the settings routes ([#711](https://github.com/andymai/stackchan-kai/issues/711)) ([9ccda3e](https://github.com/andymai/stackchan-kai/commit/9ccda3ed57c29c134a4166ed39d3cd0565f59a5b))
+
 ## [0.18.2](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.1...stackchan-net-v0.18.2) (2026-12-27)
 
 
