@@ -32,7 +32,7 @@ enough to warrant its own page (e.g. audio debug, sidecar), the
 | `agent_sidecar_token` | string | empty | live | Bearer token for the sidecar. Wire-redacted in `GET /settings` exactly like `wifi.psk` and `auth.token`. |
 | `follower_leader_hostname` | string | empty | live | Bare first label of another Stack-chan to mimic via mDNS (e.g. `"kitchen-cat"`, not `"kitchen-cat.local"`). Empty disables follower mode. |
 | `wake_word_enabled` | bool | `false` | **reboot** | Runs on-device wake-word detection. Loads `/sd/WAKE_WORD.tflite` at boot; missing file parks the task. |
-| `wake_word_threshold` | i8 | `100` | **reboot** | Int8 detection cut-point. Bundled-model reference ≈ 0.95 confidence lands near 100. Lower = more sensitive. |
+| `wake_word_threshold` | i8 | `100` | **reboot** | Int8 detection cut-point. `100` is a confidence of about 0.89, and `114` is about 0.95. Lower = more sensitive. |
 | `wake_word_arena_kib` | u32 | `64` | **reboot** | TFLite Micro arena size in KiB. Allocated once at boot from PSRAM. Must be `>= 1`; `0` is rejected by validation. |
 | `persona_name` | string | empty | live | Persona slug advertised to the sidecar via `X-Persona-Name`. Empty leaves the header off (sidecar default persona). ≤ 64 bytes, no control chars / path separators. |
 | `voicevox_url` | URL | empty | **reboot** | HTTP base URL (`http://ip:port`) of a self-hosted VoiceVox / API-compatible TTS engine. Empty disables the synthesis task. IPv4-literal only — no DNS. See [voice](voice). |
