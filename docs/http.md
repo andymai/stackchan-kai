@@ -43,7 +43,7 @@ beats pulling a full HTTP framework into the firmware target.
 | POST   | `/look-at-point` | Aim head + eyes at a 3D point with hold timer       |
 | POST   | `/face-target`   | Aim head + eyes at a point in the camera frame with hold timer |
 | POST   | `/reset`         | Clear active emotion / look-at hold                 |
-| POST   | `/sleep`         | Eyes shut, head limp, LEDs dark, no sound; empty body |
+| POST   | `/sleep`         | Sleep mode: eyes shut, LEDs dark; empty body        |
 | POST   | `/wake`          | End sleep; empty body. A touch or a short press on the power button does the same |
 | POST   | `/speak`         | Play a baked phrase / chirp through the speaker      |
 | POST   | `/listen`        | Open a 3-second listen window — Ear decorator + ack chirp |
