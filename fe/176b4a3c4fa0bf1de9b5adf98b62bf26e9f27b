@@ -1,0 +1,25 @@
+crates/stackchan-firmware/src/storage.rs
+  s_16e4c3aefa66e5::t_f5ec907073a6ae 38,283-284,358,364,439-440,442,959,965
+crates/stackchan-firmware/src/main.rs
+  s_16e4c3aefa66e5::t_cc5f9ec30b102a 1140
+crates/stackchan-firmware/src/sd_spi.rs
+  s_16e4c3aefa66e5::t_f5ec907073a6ae 50-53,56-58,62
+crates/stackchan-firmware/src/runtime_store.rs
+  s_16e4c3aefa66e5::t_f5ec907073a6ae 201-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe176b4a3c4fa0bf1de9b5adf98b62bf26e9f27b",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
