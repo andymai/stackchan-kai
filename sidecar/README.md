@@ -58,6 +58,10 @@ cp .env.example .env
 # edit .env: set SIDECAR_BEARER_TOKEN and ANTHROPIC_API_KEY
 ```
 
+The sidecar reads its settings from `.env` and from environment variables, one
+`name=value` per line. `config.example.toml` lists the common settings with
+their defaults, but the sidecar does not read a TOML file.
+
 ## Run
 
 ```bash
@@ -94,10 +98,10 @@ head -c 32000 /dev/zero | curl -s \
 ## Personas
 
 Each `personas/<name>.md` is the full system prompt for that persona. Pick one
-via `config.toml`:
+in `.env`:
 
-```toml
-persona = "stack-chan"
+```sh
+persona=stack-chan
 ```
 
 A persona file may carry an optional YAML frontmatter block (between `---`
@@ -109,7 +113,7 @@ polluting it.
 
 Multiple personas on one sidecar: the firmware (or any client) can pick which
 one to load per request via the `X-Persona-Name` header. Omitting the header
-falls back to `config.toml`'s `persona`, so single-persona installs work
+falls back to the `persona` setting, so single-persona installs work
 without changes.
 
 Failure modes the caller sees on `POST /v1/listen`:
@@ -119,7 +123,7 @@ Failure modes the caller sees on `POST /v1/listen`:
 | `X-Persona-Name` is well-formed and the slug is deployed | success |
 | `X-Persona-Name` is well-formed but the slug isn't deployed | `404 persona_missing` |
 | `X-Persona-Name` is malformed (path traversal, controls, > 64 bytes) | `400 persona_name_invalid` |
-| no `X-Persona-Name` and `config.toml`'s `persona` isn't deployed | `500 persona_missing` |
+| no `X-Persona-Name` and the `persona` setting isn't deployed | `500 persona_missing` |
 
 Discover what's available without grepping the filesystem:
 
@@ -142,7 +146,7 @@ until the TTL sweep.
 
 ## Provider selection
 
-Pick STT and LLM backends via `config.toml` (or env vars). Each provider has
+Pick STT and LLM backends in `.env` (or env vars). Each provider has
 its own credential requirement.
 
 `stt_provider` — one of:
@@ -171,15 +175,15 @@ in-flight timeouts); permanent classes are not (4xx, parse errors, plain
 `ValueError`). A shared `total_timeout_seconds` deadline caps the whole
 listen call so a slow STT can't starve the LLM.
 
-Tunables in `config.toml` (defaults shown):
+Tunables in `.env` (defaults shown):
 
-```toml
-stt_timeout_seconds = 10.0
-llm_timeout_seconds = 20.0
-total_timeout_seconds = 30.0
-stt_max_attempts = 2
-llm_max_attempts = 2
-retry_initial_backoff_seconds = 0.5
+```sh
+stt_timeout_seconds=10.0
+llm_timeout_seconds=20.0
+total_timeout_seconds=30.0
+stt_max_attempts=2
+llm_max_attempts=2
+retry_initial_backoff_seconds=0.5
 ```
 
 `*_max_attempts = 1` disables retries for that stage; the per-stage timeout
