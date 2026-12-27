@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.4](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.3...stackchan-net-v0.18.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sidecar:** do not send silence to the LLM, and keep the speech model ([#702](https://github.com/andymai/stackchan-kai/issues/702)) ([533eb47](https://github.com/andymai/stackchan-kai/commit/533eb47496e672cde84626029ae29e8eded0cba1))
+
 ## [0.18.3](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.2...stackchan-net-v0.18.3) (2026-12-27)
 
 

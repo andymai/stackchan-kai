@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.116.4](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.3...stackchan-firmware-v0.116.4) (2026-12-27)
+
 ## [0.116.3](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.2...stackchan-firmware-v0.116.3) (2026-12-27)
 
 
