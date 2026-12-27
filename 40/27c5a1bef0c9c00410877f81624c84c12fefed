@@ -1,0 +1,21 @@
+sidecar/src/stackchan_sidecar/auth.py
+  s_16e4c3aefa66e5::t_7debe5c8d6c9be 21
+sidecar/tests/test_auth.py
+  s_16e4c3aefa66e5::t_a4692bf6f987da 43-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4027c5a1bef0c9c00410877f81624c84c12fefed",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
