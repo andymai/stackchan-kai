@@ -22,6 +22,7 @@ beats pulling a full HTTP framework into the firmware target.
 | Method | Path             | Description                                         |
 |--------|------------------|-----------------------------------------------------|
 | GET    | `/`              | Operator dashboard (HTML + JS, embedded in firmware) |
+| GET    | `/index.html`    | The same dashboard as `/`                           |
 | GET    | `/health`        | Uptime, firmware version, free heap, running OTA slot (`ota_slot`) and whether it's still on trial (`ota_image`) |
 | GET    | `/state`         | Snapshot JSON: emotion, head pose, battery, Wi-Fi, audio, last sidecar reply |
 | GET    | `/sensors`       | Live IMU / ambient / audio-RMS / body-touch sample   |
