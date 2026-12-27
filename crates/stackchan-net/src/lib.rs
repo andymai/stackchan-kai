@@ -62,6 +62,7 @@ pub mod http_parse;
 pub mod mcp;
 pub mod mdns_pose;
 pub mod ota;
+pub mod reminders;
 pub mod sntp;
 
 pub use bare::{parse_ron_bare, render_ron_bare};

@@ -1939,7 +1939,7 @@ fn render_reminders_json(
     use core::fmt::Write as _;
     let mut out = String::new();
     out.push_str(r#"{"reminders":["#);
-    let now = embassy_time::Instant::now();
+    let now_ms = embassy_time::Instant::now().as_millis();
     for (idx, r) in list.iter().enumerate() {
         if idx > 0 {
             out.push(',');
@@ -1948,7 +1948,7 @@ fn render_reminders_json(
         // "fires in N seconds" so the operator-facing surface stays
         // shielded from boot-relative ticks. Saturating subtraction
         // keeps already-due reminders at 0 instead of underflowing.
-        let remaining_secs = r.deadline.saturating_duration_since(now).as_secs();
+        let remaining_secs = r.deadline_ms.saturating_sub(now_ms) / 1000;
         // Discriminate by which field is present: `phrase` for the
         // Speak action (current `create_reminder` shape, preserved for
         // backward compatibility with existing dashboard JS), `motion`
