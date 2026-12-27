@@ -8,8 +8,8 @@
 //! "documented but never run."
 //!
 //! Functions here are deliberately small and protocol-specific
-//! (`parse_content_length`, `parse_bearer_token`, `ct_eq`) plus a few
-//! generic byte helpers the firmware currently uses
+//! (`header_block`, `parse_content_length`, `parse_bearer_token`,
+//! `ct_eq`) plus a few generic byte helpers the firmware currently uses
 //! (`find_subsequence`, `split_once`, `trim_ascii`). The firmware's
 //! `net::http` module owns the higher-level state machine and maps
 //! [`ParseError`] into its own `HttpError` surface.
@@ -19,6 +19,17 @@
 /// input was malformed; the route handler maps to `400 Bad Request`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParseError;
+
+/// The header lines of a request, without the request line and the
+/// blank line that ends the headers.
+///
+/// `line_end` is the offset of the first `\r\n`, and `header_end` the
+/// offset of the first `\r\n\r\n`. A request with no headers has both
+/// at the same offset, and its header block is empty.
+#[must_use]
+pub fn header_block(request: &[u8], line_end: usize, header_end: usize) -> &[u8] {
+    request.get(line_end + 2..header_end).unwrap_or_default()
+}
 
 /// Parse the `Content-Length` header value out of a header block.
 ///
@@ -169,8 +180,32 @@ pub fn trim_ascii(slice: &[u8]) -> &[u8] {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    reason = "test-only: a request without its delimiters should panic"
+)]
 mod tests {
     use super::*;
+
+    fn headers_of(request: &[u8]) -> &[u8] {
+        let line_end = find_subsequence(request, b"\r\n").expect("request line");
+        let header_end = find_subsequence(request, b"\r\n\r\n").expect("blank line");
+        header_block(request, line_end, header_end)
+    }
+
+    #[test]
+    fn header_block_is_empty_for_a_request_without_headers() {
+        let headers = headers_of(b"GET /health HTTP/1.0\r\n\r\n");
+        assert_eq!(headers, b"");
+        assert_eq!(parse_content_length(headers), Ok(0));
+        assert_eq!(parse_bearer_token(headers), None);
+    }
+
+    #[test]
+    fn header_block_leaves_out_the_request_line_and_the_body() {
+        let request = b"PUT /volume HTTP/1.1\r\nHost: kai\r\nContent-Length: 2\r\n\r\n{}";
+        assert_eq!(headers_of(request), b"Host: kai\r\nContent-Length: 2");
+    }
 
     #[test]
     fn content_length_missing_defaults_to_zero() {
