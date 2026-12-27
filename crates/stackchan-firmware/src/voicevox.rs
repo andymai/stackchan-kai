@@ -25,9 +25,8 @@
 //!
 //! Empty / unparseable `voicevox_url` (the default) parks the task — no
 //! socket, no trigger consumer. The HTTP plumbing mirrors
-//! [`crate::agent_sidecar`]'s drain shape; the two stay deliberately
-//! separate copies rather than sharing a helper until a refactor PR
-//! lifts the common code into `crate::net`.
+//! [`crate::agent_sidecar`]'s drain shape. The two share the body
+//! limit ([`BodyLimit`]) and keep separate copies of the socket code.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -40,7 +39,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
 use stackchan_core::voice::Priority;
-use stackchan_net::http_parse::{find_subsequence, parse_content_length};
+use stackchan_net::http_parse::{BodyLimit, find_subsequence};
 use stackchan_tts::{BufferedSource, audio_query_path, synthesis_path, wav_to_samples};
 
 use crate::audio::{AUDIO_TX_QUEUE, SAMPLE_RATE_HZ, SpeechSlot};
@@ -407,22 +406,9 @@ async fn drain_body(
     header_end: usize,
     cap: usize,
 ) -> Result<Vec<u8>, SynthError> {
-    let content_length =
-        parse_content_length(&hdr_scratch[..header_end]).map_err(|_| SynthError::Read)?;
-    let header_present = header_has_content_length(&hdr_scratch[..header_end]);
-    if header_present && content_length > cap {
-        defmt::warn!(
-            "voicevox: body {=usize}B exceeds {=usize}B cap; truncating",
-            content_length,
-            cap,
-        );
-    }
-    let target_len = if header_present {
-        content_length.min(cap)
-    } else {
-        cap.min(64 * 1024)
-    };
-    let mut body: Vec<u8> = Vec::with_capacity(target_len);
+    let limit = BodyLimit::new(&hdr_scratch[..header_end], cap).map_err(|_| SynthError::Read)?;
+    let target_len = limit.max_len();
+    let mut body: Vec<u8> = Vec::with_capacity(limit.first_alloc());
     let leftover_end = hdr_scratch.len().min(header_end + target_len);
     body.extend_from_slice(&hdr_scratch[header_end..leftover_end]);
     let mut chunk = [0_u8; 4096];
@@ -437,25 +423,10 @@ async fn drain_body(
             }
         }
     }
-    Ok(body)
-}
-
-/// Case-insensitive probe for a `Content-Length:` header. Distinguishes
-/// "header absent" (read until close) from "explicit `Content-Length`"
-/// (stop at the declared length) — [`parse_content_length`] collapses
-/// both to `Ok(0)` for an empty body.
-fn header_has_content_length(headers: &[u8]) -> bool {
-    for line in headers.split(|&b| b == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let Some(colon) = line.iter().position(|&b| b == b':') else {
-            continue;
-        };
-        let (name, _) = line.split_at(colon);
-        if name.eq_ignore_ascii_case(b"content-length") {
-            return true;
-        }
+    if limit.is_cut(body.len()) {
+        defmt::warn!("voicevox: body cut at the {=usize}B cap", cap);
     }
-    false
+    Ok(body)
 }
 
 /// Whether the response status line is `HTTP/1.x 2xx`.
@@ -560,22 +531,5 @@ mod tests {
         ));
         assert!(!status_is_2xx(b"not http\r\n\r\n"));
         assert!(!status_is_2xx(b"HTTP/1.1\r\n\r\n"));
-    }
-
-    #[test]
-    fn header_has_content_length_distinguishes_absent_from_present() {
-        assert!(header_has_content_length(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 42\r\n\r\n"
-        ));
-        assert!(header_has_content_length(
-            b"HTTP/1.1 204 No Content\r\ncontent-length: 0\r\n\r\n"
-        ));
-        assert!(!header_has_content_length(
-            b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n\r\n"
-        ));
-        // Substring match doesn't fool it.
-        assert!(!header_has_content_length(
-            b"HTTP/1.1 200 OK\r\nContent-Lengthful: 42\r\n\r\n"
-        ));
     }
 }

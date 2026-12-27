@@ -56,7 +56,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
 use stackchan_core::Emotion;
 use stackchan_core::input::RemoteCommand;
-use stackchan_net::http_parse::{find_subsequence, parse_content_length};
+use stackchan_net::http_parse::{BodyLimit, declared_content_length, find_subsequence};
 
 use stackchan_core::voice::Priority;
 use stackchan_tts::BufferedSource;
@@ -727,21 +727,14 @@ async fn post_pcm(
     //    that latency tax.
     let mut resp = [0_u8; RESPONSE_MAX_BYTES];
     let (header_end, after_headers_filled) = read_headers(&mut socket, &mut resp).await?;
-    // `parse_content_length` returns `Ok(0)` for both an absent
-    // header and an explicit `Content-Length: 0`. The two have
-    // different terminate semantics: explicit-0 means "no body,
-    // stop now"; absent means "read until peer closes" (which is
-    // HTTP/1.0 / HTTP/1.1 with `Connection: close` legacy). Probe
-    // the raw header block to disambiguate.
-    let header_present = header_has_content_length(&resp[..header_end]);
-    let content_length = parse_content_length(&resp[..header_end]).map_err(|_| PostError::Read)?;
+    let content_length =
+        declared_content_length(&resp[..header_end]).map_err(|_| PostError::Read)?;
     let body_end = read_body(
         &mut socket,
         &mut resp,
         header_end,
         after_headers_filled,
         content_length,
-        header_present,
     )
     .await?;
     socket.close();
@@ -757,10 +750,10 @@ async fn post_pcm(
 /// Opens a fresh TCP socket against the same sidecar endpoint as
 /// the listen call, sends an HTTP GET with the operator's bearer
 /// token, reads headers into a fixed scratch, then drains the body
-/// into a PSRAM-allocated `Vec<u8>` sized to `Content-Length`
-/// (capped at [`AUDIO_BODY_MAX_BYTES`] so a runaway payload can't
-/// exhaust the heap). The byte stream is decoded as little-endian
-/// `i16` into the returned `Vec<i16>`.
+/// into a PSRAM-allocated `Vec<u8>` (capped at
+/// [`AUDIO_BODY_MAX_BYTES`] so a runaway payload can't exhaust the
+/// heap). The byte stream is decoded as little-endian `i16` into the
+/// returned `Vec<i16>`.
 async fn fetch_audio_pcm(
     stack: Stack<'static>,
     endpoint: &SidecarEndpoint,
@@ -864,37 +857,21 @@ async fn fetch_audio_pcm(
 /// Drain the audio body from `socket` into a PSRAM-allocated
 /// `Vec<u8>`. Initial bytes already in `hdr_scratch[header_end..]`
 /// (peer flushed the body alongside headers) are copied first so
-/// no socket bytes are lost.
+/// no socket bytes are lost. Stops at `Content-Length`, or at the close
+/// of the connection when the header is absent.
 async fn drain_audio_body(
     socket: &mut TcpSocket<'_>,
     hdr_scratch: &[u8],
     header_end: usize,
 ) -> Result<Vec<u8>, FetchError> {
-    let content_length =
-        parse_content_length(&hdr_scratch[..header_end]).map_err(|_| FetchError::Read)?;
-    let header_present = header_has_content_length(&hdr_scratch[..header_end]);
-    if header_present && content_length > AUDIO_BODY_MAX_BYTES {
-        defmt::warn!(
-            "agent-sidecar: audio body {=usize}B exceeds {=usize}B cap; truncating",
-            content_length,
-            AUDIO_BODY_MAX_BYTES,
-        );
-    }
-    let raw_target = if header_present {
-        content_length.min(AUDIO_BODY_MAX_BYTES)
-    } else {
-        // Header absent: read until the peer closes; size the
-        // pre-alloc generously enough to hold a typical TTS reply
-        // (16 kHz s16 × ~5 s) without reallocating mid-drain.
-        AUDIO_BODY_MAX_BYTES.min(64 * 1024)
-    };
-    // Round down to a 2-byte s16 frame boundary. A truncating cap
-    // (header-present with content_length > cap) or an odd-length
-    // Content-Length would otherwise leave a stray byte that
-    // `decode_s16_le` rejects as `Malformed` — discarding the whole
-    // payload over a one-byte mis-alignment.
-    let target_len = raw_target & !1_usize;
-    let mut body: Vec<u8> = Vec::with_capacity(target_len);
+    let limit = BodyLimit::new(&hdr_scratch[..header_end], AUDIO_BODY_MAX_BYTES)
+        .map_err(|_| FetchError::Read)?;
+    // Round down to a 2-byte s16 frame boundary. A truncating cap or
+    // an odd-length Content-Length would otherwise leave a stray byte
+    // that `decode_s16_le` rejects as `Malformed` — discarding the
+    // whole payload over a one-byte mis-alignment.
+    let target_len = limit.max_len() & !1_usize;
+    let mut body: Vec<u8> = Vec::with_capacity(limit.first_alloc());
     let leftover_end = hdr_scratch.len().min(header_end + target_len);
     body.extend_from_slice(&hdr_scratch[header_end..leftover_end]);
     // Read remaining bytes in 4 KiB chunks. Smaller chunk = more
@@ -913,6 +890,12 @@ async fn drain_audio_body(
                 return Err(FetchError::Read);
             }
         }
+    }
+    if limit.is_cut(body.len()) {
+        defmt::warn!(
+            "agent-sidecar: audio body cut at the {=usize}B cap",
+            AUDIO_BODY_MAX_BYTES,
+        );
     }
     Ok(body)
 }
@@ -1044,27 +1027,21 @@ async fn read_headers(
 /// either the `content_length`-sized body lands or the peer closes.
 /// Returns the new `filled` count.
 ///
-/// `header_present` distinguishes the two `content_length == 0`
-/// shapes: when the header is absent we fall through to the
-/// read-until-close fallback (HTTP/1.0 / explicit
-/// `Connection: close` legacy); when the header is explicitly
-/// `Content-Length: 0` we stop immediately at `header_end`.
-/// Without this distinction, an explicit empty-body reply from a
-/// peer that holds the socket open would still burn the 15 s
-/// task-level timeout.
+/// A `content_length` of `None` means that the header is absent, and
+/// falls through to read-until-close (HTTP/1.0 / explicit
+/// `Connection: close` legacy). A declared `0` stops immediately at
+/// `header_end`; otherwise an empty-body reply from a peer that holds
+/// the socket open would burn the 15 s task-level timeout.
 async fn read_body(
     socket: &mut TcpSocket<'_>,
     buf: &mut [u8],
     header_end: usize,
     start_filled: usize,
-    content_length: usize,
-    header_present: bool,
+    content_length: Option<usize>,
 ) -> Result<usize, PostError> {
-    let target = if header_present {
-        header_end.saturating_add(content_length).min(buf.len())
-    } else {
-        buf.len()
-    };
+    let target = content_length.map_or(buf.len(), |len| {
+        header_end.saturating_add(len).min(buf.len())
+    });
     let mut filled = start_filled.max(header_end);
     while filled < target {
         match socket.read(&mut buf[filled..target]).await {
@@ -1080,26 +1057,6 @@ async fn read_body(
         }
     }
     Ok(filled)
-}
-
-/// Case-insensitive search for a `Content-Length:` header in a
-/// raw header block. Used to distinguish "header absent" from
-/// "header explicitly `Content-Length: 0`" — the two have
-/// different termination semantics that
-/// [`stackchan_net::http_parse::parse_content_length`] collapses
-/// to `Ok(0)`.
-fn header_has_content_length(headers: &[u8]) -> bool {
-    for line in headers.split(|&b| b == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let Some(colon) = line.iter().position(|&b| b == b':') else {
-            continue;
-        };
-        let (name, _) = line.split_at(colon);
-        if name.eq_ignore_ascii_case(b"content-length") {
-            return true;
-        }
-    }
-    false
 }
 
 /// Locate the response body. Status must be `2xx`; anything else is
@@ -1396,30 +1353,6 @@ mod tests {
         assert!(matches!(
             parse_http_response(raw),
             Err(PostError::BadStatus)
-        ));
-    }
-
-    #[test]
-    fn header_has_content_length_distinguishes_absent_from_explicit_zero() {
-        // Pin the `Content-Length: 0` vs absent disambiguation
-        // `read_body` needs to avoid waiting on a peer that
-        // legitimately signalled an empty-body response.
-        assert!(header_has_content_length(
-            b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"
-        ));
-        assert!(header_has_content_length(
-            b"HTTP/1.1 200 OK\r\ncontent-length: 42\r\n\r\n"
-        ));
-        assert!(header_has_content_length(
-            b"HTTP/1.1 200 OK\r\nCONTENT-LENGTH:   42  \r\n\r\n"
-        ));
-        // Header absent.
-        assert!(!header_has_content_length(
-            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n"
-        ));
-        // Substring match doesn't fool it (`Content-Lengthful` is bogus).
-        assert!(!header_has_content_length(
-            b"HTTP/1.1 200 OK\r\nContent-Lengthful: 42\r\n\r\n"
         ));
     }
 
