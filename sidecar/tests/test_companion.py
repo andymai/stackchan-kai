@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import time
 import typing
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 
 import httpx
@@ -17,6 +18,7 @@ from stackchan_sidecar.session_status import SessionStatus
 from .conftest import TEST_TOKEN
 
 _BEARER = {"Authorization": f"Bearer {TEST_TOKEN}"}
+_DAY = 24 * 60 * 60.0
 
 
 def _settings(**overrides: object) -> Settings:
@@ -301,6 +303,128 @@ def test_session_belongs_to_the_host_name_of_the_sign_in(
     assert r.request.headers["host"] == "other.example:8080"
     assert r.status_code == 401
     assert posts == []
+
+
+@pytest.fixture
+def skip_time(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    # The event loop reads this clock too, so it must continue to run.
+    real = time.monotonic
+    offset = 0.0
+
+    def skip(seconds: float) -> None:
+        nonlocal offset
+        offset += seconds
+
+    monkeypatch.setattr(time, "monotonic", lambda: real() + offset)
+    return skip
+
+
+def _new_session(c: TestClient) -> dict[str, str]:
+    value = _login(c).cookies["stackchan_companion"]
+    c.cookies.clear()
+    return {"Cookie": f"stackchan_companion={value}"}
+
+
+def test_session_works_until_its_end(
+    companion: TestClient, monkeypatch: pytest.MonkeyPatch, skip_time: Callable[[float], None]
+) -> None:
+    posts = _fake_firmware(monkeypatch)
+    session = _new_session(companion)
+    skip_time(30 * _DAY - 60)
+    assert companion.get("/v1/companion/session", headers=session).status_code == 204
+    skip_time(60)
+    for method, path in _COMPANION_ROUTES:
+        r = companion.request(method, path, json={} if method == "POST" else None, headers=session)
+        assert r.status_code == 401
+    assert posts == []
+
+
+def test_each_sign_in_has_its_own_value(companion: TestClient) -> None:
+    assert _new_session(companion) != _new_session(companion)
+
+
+def test_end_of_one_session_keeps_the_other(
+    companion: TestClient, skip_time: Callable[[float], None]
+) -> None:
+    first = _new_session(companion)
+    skip_time(_DAY)
+    second = _new_session(companion)
+    skip_time(29 * _DAY)
+    assert companion.get("/v1/companion/session", headers=first).status_code == 401
+    assert companion.get("/v1/companion/session", headers=second).status_code == 204
+
+
+def test_sign_in_at_the_limit_ends_the_oldest_session(companion: TestClient) -> None:
+    sessions = [_new_session(companion) for _ in range(65)]
+    codes = [companion.get("/v1/companion/session", headers=s).status_code for s in sessions]
+    assert codes == [401] + [204] * 64
+
+
+@pytest.mark.parametrize(
+    ("signed_in", "frames"), [(True, b"data: 1\n\n"), (False, b"data: 1\n\ndata: 2\n\n")]
+)
+def test_state_proxy_stream_ends_with_its_session(
+    companion: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    skip_time: Callable[[float], None],
+    signed_in: bool,
+    frames: bytes,
+) -> None:
+    def firmware(_: httpx.Request) -> httpx.Response:
+        async def body() -> AsyncIterator[bytes]:
+            yield b"data: 1\n\n"
+            skip_time(30 * _DAY)
+            yield b"data: 2\n\n"
+
+        return httpx.Response(200, content=body())
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "stackchan_sidecar.companion.httpx.AsyncClient",
+        lambda **_: real_client(transport=httpx.MockTransport(firmware)),
+    )
+    headers = _new_session(companion) if signed_in else _BEARER
+    assert companion.get("/v1/state-proxy", headers=headers).content == frames
+
+
+def test_session_status_stream_ends_with_its_session(skip_time: Callable[[float], None]) -> None:
+    class Status(SessionStatus):
+        changes = 0
+
+        async def changed(self) -> None:
+            self.changes += 1
+            assert self.changes == 1, "the stream continues after the end of the session"
+            skip_time(30 * _DAY)
+
+    app = _app_with_status(Status())
+    with TestClient(app) as c:
+        r = c.get("/v1/session-status", headers=_new_session(c))
+    assert r.status_code == 200
+    assert r.content.count(b"\n\n") == 1
+
+
+def test_session_cookie_name_has_the_port_of_the_sidecar() -> None:
+    app = FastAPI()
+    register_companion(app, _settings())
+    with (
+        TestClient(app, base_url="http://robot.example:8080") as c,
+        TestClient(app, base_url="http://robot.example") as default_port,
+    ):
+        assert list(_login(c).cookies) == ["stackchan_companion_8080"]
+        assert c.get("/v1/companion/session").status_code == 204
+        assert list(_login(default_port).cookies) == ["stackchan_companion"]
+
+
+@pytest.mark.parametrize(
+    ("site", "code"), [("same-origin", 204), ("none", 204), ("same-site", 403), ("cross-site", 403)]
+)
+def test_request_must_be_same_origin_for_the_browser(
+    companion: TestClient, site: str, code: int
+) -> None:
+    headers = {"Origin": "http://testserver", "Sec-Fetch-Site": site}
+    assert _login(companion, **headers).status_code == code
+    r = companion.get("/v1/companion/session", headers={**_BEARER, **headers})
+    assert r.status_code == code
 
 
 def test_state_proxy_relays_upstream_error_envelope(monkeypatch: pytest.MonkeyPatch) -> None:

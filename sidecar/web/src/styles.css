@@ -247,6 +247,7 @@ button {
   letter-spacing: var(--tracking-wide);
 }
 
+.login-notice,
 .login-help,
 .login-error {
   margin: 0;
@@ -255,6 +256,7 @@ button {
 
 .login-help { color: var(--fg-muted); }
 .login-error { color: var(--bad); }
+.login-notice:empty,
 .login-error:empty { display: none; }
 
 .login-token {

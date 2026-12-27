@@ -1,12 +1,14 @@
 // EventSource cannot send an Authorization header, so the page exchanges the
-// sidecar token for a session cookie. The cookie stops working when the
-// sidecar restarts, so each stream asks for a session before it connects.
+// sidecar token for a session cookie. The sidecar ends a session after 30 days
+// and at a restart, and closes its streams, so each stream asks for a session
+// before it connects.
 
 const SESSION_URL = "/v1/companion/session";
 
 const dialogEl = document.getElementById("login") as HTMLDialogElement;
 const formEl = document.getElementById("login-form") as HTMLFormElement;
 const tokenEl = document.getElementById("login-token") as HTMLInputElement;
+const noticeEl = document.getElementById("login-notice")!;
 const errorEl = document.getElementById("login-error")!;
 const submitEl = document.getElementById("login-submit") as HTMLButtonElement;
 
@@ -65,9 +67,12 @@ async function askForSession(): Promise<void> {
 
 let pending: Promise<void> | null = null;
 
-export function ensureSession(): Promise<void> {
+// The dialog shows `notice` until the page has a session.
+export function ensureSession(notice = ""): Promise<void> {
+  if (notice) noticeEl.textContent = notice;
   pending ??= askForSession().finally(() => {
     pending = null;
+    noticeEl.textContent = "";
   });
   return pending;
 }

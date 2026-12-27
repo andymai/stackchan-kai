@@ -153,8 +153,10 @@ just sidecar-companion-build
 The Docker image does not contain the page.
 
 The page asks for the value of `SIDECAR_BEARER_TOKEN` and exchanges it for a
-session cookie. The cookie lasts 30 days, but a restart of the sidecar ends
-each session. A wrong token gets its reply after one second.
+session cookie. The sidecar ends a session after 30 days, and a restart ends
+all sessions. Then the page asks for the token again. The sidecar keeps 64
+sessions at most, and one more sign-in ends the oldest one. A wrong token gets
+its reply after one second.
 
 These routes need the session cookie or the `Authorization: Bearer <token>`
 header, and they answer `401` without one:
@@ -168,9 +170,12 @@ header, and they answer `401` without one:
 | `GET /companion/healthz` | shows the firmware URL |
 
 `POST /v1/companion/session` takes the bearer token and sets the cookie. A
-request with the `Origin` header of a different page gets `403`. A reverse
-proxy in front of the sidecar must send the original `Host` header, or each
-`POST` from the page gets `403` too.
+request from a page of a different origin gets `403`. A reverse proxy in front
+of the sidecar must send the original `Host` header, or each `POST` from the
+page gets `403` too.
+
+A browser sends a cookie to each port of a host name. Run the sidecar on a host
+name whose other services you trust.
 
 The sidecar speaks plain HTTP. Put an HTTPS proxy in front of it on a network
 that you do not trust.

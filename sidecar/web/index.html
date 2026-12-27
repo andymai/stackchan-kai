@@ -74,9 +74,10 @@
       <dialog id="login" class="login" closedby="none" aria-labelledby="login-title">
         <form id="login-form" class="login-form">
           <h1 id="login-title" class="login-title">Sidecar token</h1>
+          <p id="login-notice" class="login-notice" role="alert"></p>
           <p id="login-help" class="login-help">
-            Enter the value of SIDECAR_BEARER_TOKEN. This browser asks again when
-            the sidecar restarts.
+            Enter the value of SIDECAR_BEARER_TOKEN. This browser asks again after
+            30 days, and when the sidecar restarts.
           </p>
           <input
             id="login-token"
@@ -84,7 +85,7 @@
             type="password"
             autocomplete="current-password"
             aria-labelledby="login-title"
-            aria-describedby="login-help login-error"
+            aria-describedby="login-notice login-help login-error"
             pattern="\s*[!-~][ -~]*\s*"
             title="A token has only ASCII letters, digits, symbols, and spaces."
             required

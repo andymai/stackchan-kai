@@ -22,8 +22,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import secrets
-from collections.abc import AsyncIterator
+import re
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .auth import make_verifier
+from .companion_sessions import CompanionSessions
 from .config import Settings
 from .session_status import SessionStatus, Snapshot, snapshot_to_dict
 
@@ -67,8 +69,20 @@ def _require_same_origin(request: Request) -> None:
     # SameSite does not separate two ports of one host, so compare the
     # origin too. Clients that are not browsers send no Origin.
     origin = request.headers.get("origin")
-    if origin is not None and origin.partition("://")[2] != request.headers.get("host"):
+    same_host = origin is None or origin.partition("://")[2] == request.headers.get("host")
+    # The scheme of the request is not reliable behind an HTTPS proxy, and
+    # Host has no port for http://h and for https://h. The browser compares
+    # the full origin and reports the result here.
+    same_origin = request.headers.get("sec-fetch-site", "none") in ("same-origin", "none")
+    if not (same_host and same_origin):
         raise HTTPException(status_code=403, detail="cross-origin request refused")
+
+
+def _session_cookie_name(request: Request) -> str:
+    # Browsers share cookies between the ports of a host name. With the port
+    # in the name, two sidecars on one host do not replace each other's cookie.
+    port = re.search(r":(\d+)$", request.headers.get("host", ""))
+    return f"{_SESSION_COOKIE}_{port[1]}" if port else _SESSION_COOKIE
 
 
 def register_companion(app: FastAPI, settings: Settings) -> None:
@@ -84,12 +98,27 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
         return
 
     verify_bearer = make_verifier(settings.bearer_token)
-    session = secrets.token_urlsafe(32)
+    sessions = CompanionSessions(max_age_seconds=_SESSION_MAX_AGE_SECONDS)
 
-    def require_session(request: Request, authorization: str = Header(default="")) -> None:
-        cookie = request.cookies.get(_SESSION_COOKIE, "")
-        if not secrets.compare_digest(cookie.encode(), session.encode()):
+    # Async, because FastAPI runs a sync dependency in a worker thread, and
+    # `sessions` has no lock.
+    async def require_session(request: Request, authorization: str = Header(default="")) -> None:
+        cookie = request.cookies.get(_session_cookie_name(request), "")
+        if sessions.is_open(cookie):
+            request.state.companion_session = cookie
+        else:
             verify_bearer(request, authorization)
+
+    async def until_session_ends(
+        request: Request, frames: AsyncGenerator[bytes]
+    ) -> AsyncIterator[bytes]:
+        # A caller with the bearer token has no session, so no end.
+        session: str | None = getattr(request.state, "companion_session", None)
+        async with aclosing(frames):
+            async for frame in frames:
+                if session is not None and not sessions.is_open(session):
+                    return
+                yield frame
 
     login_router = APIRouter(dependencies=[Depends(_require_same_origin)])
     router = APIRouter(dependencies=[Depends(_require_same_origin), Depends(require_session)])
@@ -106,8 +135,8 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
         page_is_https = request.headers.get("origin", "").startswith("https://")
         response = Response(status_code=204)
         response.set_cookie(
-            _SESSION_COOKIE,
-            session,
+            _session_cookie_name(request),
+            sessions.open(),
             max_age=_SESSION_MAX_AGE_SECONDS,
             httponly=True,
             samesite="strict",
@@ -128,7 +157,7 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
 
         client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT)
 
-        async def stream() -> AsyncIterator[bytes]:
+        async def stream() -> AsyncGenerator[bytes]:
             try:
                 async with client.stream("GET", upstream, headers=headers) as resp:
                     if resp.status_code != 200:
@@ -157,7 +186,7 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
                 await client.aclose()
 
         return StreamingResponse(
-            stream(),
+            until_session_ends(request, stream()),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
@@ -174,7 +203,7 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
         # built for.
         session_id = request.query_params.get("session_id")
 
-        async def stream() -> AsyncIterator[bytes]:
+        async def stream() -> AsyncGenerator[bytes]:
             yield _format_status(status.get(session_id))
             while not await request.is_disconnected():
                 try:
@@ -185,7 +214,7 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
                 yield _format_status(status.get(session_id))
 
         return StreamingResponse(
-            stream(),
+            until_session_ends(request, stream()),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
