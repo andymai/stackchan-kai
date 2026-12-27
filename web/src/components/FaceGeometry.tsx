@@ -25,6 +25,7 @@ export function FaceGeometry() {
             const active = () => snapshot()?.face_geometry === name;
             return (
               <button
+                type="button"
                 onClick={() => send(name)}
                 style={active() ? "border-color:var(--accent)" : ""}
                 data-face-geometry={name}

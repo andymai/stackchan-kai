@@ -25,6 +25,7 @@ export function Mood() {
             const active = () => snapshot()?.mood === name;
             return (
               <button
+                type="button"
                 onClick={() => send(name)}
                 style={active() ? "border-color:var(--accent)" : ""}
                 data-mood={name}

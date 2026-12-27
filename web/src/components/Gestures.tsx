@@ -31,7 +31,7 @@ export function Gestures() {
       <div class="btn-row">
         <For each={MOTIONS}>
           {(name) => (
-            <button onClick={() => void send(name)} data-motion={name}>
+            <button type="button" onClick={() => void send(name)} data-motion={name}>
               {name.charAt(0).toUpperCase() + name.slice(1)}
             </button>
           )}
@@ -39,8 +39,8 @@ export function Gestures() {
       </div>
       <h3>Sleep</h3>
       <div class="btn-row">
-        <button onClick={() => void power("/sleep")}>Sleep</button>
-        <button onClick={() => void power("/wake")}>Wake</button>
+        <button type="button" onClick={() => void power("/sleep")}>Sleep</button>
+        <button type="button" onClick={() => void power("/wake")}>Wake</button>
       </div>
       <small>
         Gestures play a baked one-shot head + emotion script through the dance player. Sleep
