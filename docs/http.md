@@ -113,8 +113,9 @@ data: {"emotion":"Happy", ...}
 Producer-side throttling caps events at ~10 Hz even when the
 underlying render loop ticks at 30 Hz.
 
-The HTTP layer accepts on a pool of worker tasks, so a long-lived
-SSE stream doesn't block other requests on the same port.
+The HTTP layer accepts on a pool of four worker tasks, so a long-lived
+SSE stream doesn't block other requests on the same port. Four open
+streams do: see [Worker pool sizing](#worker-pool-sizing).
 
 `GET /state/ws` opens an RFC 6455 WebSocket carrying the same
 snapshot payload as `/state/stream`, framed as text frames
@@ -553,7 +554,7 @@ build. `just ota-image` refuses to run when it doesn't match the key.
 | 413  | Request body exceeds `MAX_BODY_BYTES` (1024), or the OTA cap on POST `/firmware/update` |
 | 431  | Headers exceed `REQUEST_BUF_BYTES` before `\r\n\r\n` is reached     |
 | 500  | SD write failed during PUT `/settings`; flash write failed during POST `/firmware/update` |
-| 503  | PUT `/settings` with no SD; GET `/settings` before the config snapshot is loaded; no free SSE subscriber slot; POST `/firmware/update` on a build without OTA |
+| 503  | PUT `/settings` with no SD; GET `/settings` before the config snapshot is loaded; POST `/firmware/update` on a build without OTA |
 
 Error responses have `Content-Type: text/plain` with a single-line
 reason — operators triage from `defmt` boot logs, the HTTP body is
@@ -651,16 +652,18 @@ The HTTP layer spawns a fixed pool of worker tasks
 (`HTTP_WORKER_COUNT` in
 [`net/http.rs`](https://github.com/andymai/stackchan-kai/tree/main/crates/stackchan-firmware/src/net/http.rs)).
 Each worker holds its own rx/tx buffers and accepts one connection
-at a time. SSE subscribers occupy a worker for the lifetime of the
-stream; ordinary GET / POST / PUT requests free the worker on
-response close.
+at a time. SSE and WebSocket subscribers occupy a worker for the
+lifetime of the stream; ordinary GET / POST / PUT requests free the
+worker on response close.
+
+The pool has four workers, so four open streams use all of them. Then
+the device refuses each new connection, the dashboard included, until
+a stream closes. An open dashboard tab counts as one stream.
 
 `SSE_MAX_SUBSCRIBERS` in
 [`net/snapshot.rs`](https://github.com/andymai/stackchan-kai/tree/main/crates/stackchan-firmware/src/net/snapshot.rs)
-caps the concurrent SSE consumers. An SSE connection that arrives
-when no subscriber slot is free gets `503 stream slots exhausted`
-back. The two constants are coupled — bumping concurrency requires
-raising both.
+caps the concurrent stream consumers. The two constants have the same
+value — bumping concurrency requires raising both.
 
 ## Related
 
