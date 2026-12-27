@@ -10,6 +10,7 @@ These tests mock the subprocess layer so the wrapping contract
 from __future__ import annotations
 
 import subprocess
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -106,14 +107,13 @@ async def test_speaker_id_passes_through_to_subprocess(
 
     def fake_run(args: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
         captured_args.append(args)
-        # Pretend it ran but produced no WAV so we surface as a
-        # transcode-stage error rather than success (we have no WAV
-        # to read back).
-        raise subprocess.CalledProcessError(returncode=0, cmd=args, stderr="")
+        # The run succeeds but writes nothing, so the temp WAV stays empty.
+        return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr("stackchan_sidecar.tts._audio.subprocess.run", fake_run)
-    with pytest.raises(TTSError):
+    with pytest.raises(TTSError) as exc_info:
         await PiperProvider(model_path=fake_model, speaker_id=3).synthesize("hi")
+    assert exc_info.value.stage == "transcode"
     assert captured_args, "subprocess.run should have been called"
     args = captured_args[0]
     assert "--speaker" in args
@@ -121,3 +121,26 @@ async def test_speaker_id_passes_through_to_subprocess(
     # And the model path is forwarded.
     assert "--model" in args
     assert str(fake_model) in args
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("speaker_id", "voice"), [(None, "voice"), (0, "voice:0"), (3, "voice:3")])
+async def test_voice_names_the_model_and_the_speaker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, speaker_id: int | None, voice: str
+) -> None:
+    _patch_piper_available(monkeypatch)
+    fake_model = tmp_path / "voice.onnx"
+    fake_model.write_bytes(b"x")
+
+    def fake_run(args: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        with wave.open(args[args.index("--output_file") + 1], "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16_000)
+            w.writeframes(b"\x01\x00" * 160)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr("stackchan_sidecar.tts._audio.subprocess.run", fake_run)
+    result = await PiperProvider(model_path=fake_model, speaker_id=speaker_id).synthesize("hi")
+    assert result.voice == voice
+    assert result.pcm == b"\x01\x00" * 160
