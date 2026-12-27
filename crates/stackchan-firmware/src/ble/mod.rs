@@ -29,7 +29,7 @@
 //!   [`desktop::DESKTOP_OUTBOUND`].
 //! - **Provisioning custom service** — writeable SSID + PSK
 //!   characteristics. Writing the PSK commits the staged SSID + new
-//!   PSK and signals [`crate::net::wifi::WIFI_RECONFIG`].
+//!   PSK and restarts the device, so that the next boot starts Wi-Fi.
 //!
 //! Pairing: LE Secure Connections with `IoCapabilities::DisplayOnly`.
 //! On the first `PassKeyDisplay` event the 6-digit passkey is latched
