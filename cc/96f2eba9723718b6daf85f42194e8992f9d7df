@@ -1,0 +1,19 @@
+web/src/auth.ts
+  s_149fb0823ff71e::t_6ad7ac45bf47c0 4,24-32,34-36,38,40,50-51,53,56-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cc96f2eba9723718b6daf85f42194e8992f9d7df",
+  "prompts": {},
+  "sessions": {
+    "s_149fb0823ff71e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96527d1-fd97-4eee-a596-acbffef26254",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
