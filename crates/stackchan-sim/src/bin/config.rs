@@ -67,7 +67,7 @@ fn run(args: &[String]) -> Result<(), String> {
 const USAGE: &str = "usage:
   sc-config validate <path>
   sc-config list
-  sc-config template [--palette <name>] [--face-geometry <name>]";
+  sc-config template [--palette <name>] [--face-geometry <name>] [--ssid <ssid>]";
 
 fn validate(path: Option<&str>) -> Result<(), String> {
     let path = path.ok_or_else(|| format!("validate needs a file path\n\n{USAGE}"))?;
@@ -75,14 +75,7 @@ fn validate(path: Option<&str>) -> Result<(), String> {
     let config = parse_ron(&text).map_err(|e| e.to_string())?;
     println!("{path}: valid");
     println!("  hostname:      {}", config.mdns.hostname);
-    println!(
-        "  wifi.ssid:     {}",
-        if config.wifi.ssid.is_empty() {
-            "(offline)"
-        } else {
-            &config.wifi.ssid
-        }
-    );
+    println!("  wifi.ssid:     {}", config.wifi.ssid);
     println!(
         "  palette:       {}",
         appearance_or_default(&config.appearance.palette)
@@ -150,6 +143,7 @@ fn template(args: &[String]) -> Result<(), String> {
             "--ssid" => {
                 let value = iter
                     .next()
+                    .filter(|value| !value.trim().is_empty())
                     .ok_or_else(|| "--ssid needs a value".to_string())?;
                 ssid.clone_from(value);
             }
@@ -221,6 +215,23 @@ mod tests {
         let err = template(&["--face-geometry".to_string(), "blocky".to_string()])
             .expect_err("unknown face geometry must error");
         assert!(err.contains("blocky"), "error mentions the bad name: {err}");
+    }
+
+    #[test]
+    fn template_rejects_empty_ssid() {
+        for ssid in ["", "  "] {
+            let err = template(&["--ssid".to_string(), ssid.to_string()])
+                .expect_err("empty SSID must error");
+            assert!(err.contains("--ssid"), "error names the flag: {err}");
+        }
+    }
+
+    #[test]
+    fn usage_lists_every_template_flag() {
+        let err = template(&["--bogus".to_string()]).expect_err("unknown flag must error");
+        for flag in ["--palette", "--face-geometry", "--ssid"] {
+            assert!(err.contains(flag), "usage must list {flag}: {err}");
+        }
     }
 
     #[test]
