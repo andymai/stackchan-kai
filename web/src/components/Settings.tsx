@@ -237,9 +237,14 @@ export function Settings() {
           </button>
         </div>
         <small>
-          Save and Download backup need the auth token of the robot. The first
-          token comes from <code>auth.token</code> in STACKCHAN.RON on the SD
-          card. PSK, auth token, and sidecar bearer token show as{" "}
+          Save, Download backup, restart, factory reset, and firmware update
+          always need the auth token of the robot. The first token comes from{" "}
+          <code>auth.token</code> in STACKCHAN.RON on the SD card. If you clear
+          the auth token, these functions stay closed until a token is on the SD
+          card. The other POST routes then need no token.
+        </small>
+        <small>
+          PSK, auth token, and sidecar bearer token show as{" "}
           <code>***</code> in GET and pre-fill into the form. Submit unchanged to
           keep the current value, clear the field to remove it (open AP / no auth
           token / no Authorization header), or type a new value to overwrite.
