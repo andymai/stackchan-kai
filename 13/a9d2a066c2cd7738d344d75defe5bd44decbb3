@@ -1,0 +1,103 @@
+sidecar/src/stackchan_sidecar/companion_sessions.py
+  s_d39ee39ff43f37::t_aeda0e7d87d306 1-40
+crates/bm8563/CHANGELOG.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3-9
+sidecar/web/README.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 7-12,50
+sidecar/web/src/actions.ts
+  s_d39ee39ff43f37::t_aeda0e7d87d306 1-2,13-19
+docs/http.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 11-12,56-57,386,389-399,418-424,516,524,552,554-563,581,583-593
+web/src/components/Settings.tsx
+  s_d39ee39ff43f37::t_aeda0e7d87d306 240-252
+crates/stackchan-net/src/config.rs
+  s_d39ee39ff43f37::t_aeda0e7d87d306 25-26,36,151-154,158
+crates/stackchan-net/CHANGELOG.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3-16
+sidecar/web/index.html
+  s_d39ee39ff43f37::t_aeda0e7d87d306 73-97
+sidecar/web/vite.config.ts
+  s_d39ee39ff43f37::t_aeda0e7d87d306 4-6,17
+web/src/auth.ts
+  s_d39ee39ff43f37::t_aeda0e7d87d306 1-2,4,24-43,50-60
+crates/stackchan-sim/Cargo.toml
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3
+crates/stackchan-net/src/http_auth.rs
+  s_d39ee39ff43f37::t_aeda0e7d87d306 1-123
+crates/bm8563/Cargo.toml
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3
+sidecar/web/src/styles.css
+  s_d39ee39ff43f37::t_aeda0e7d87d306 221-273
+.release-please-manifest.json
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3,6,11,23
+crates/stackchan-net/src/lib.rs
+  s_d39ee39ff43f37::t_aeda0e7d87d306 60
+crates/stackchan-firmware/CHANGELOG.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3-11
+crates/stackchan-net/Cargo.toml
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3
+sidecar/web/src/session.ts
+  s_d39ee39ff43f37::t_aeda0e7d87d306 1-78
+crates/stackchan-firmware/README.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 124-126
+docs/behavior.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 73,77-78
+  s_d39ee39ff43f37::t_3e49511e41f591 79
+sidecar/tests/test_auth.py
+  s_d39ee39ff43f37::t_aeda0e7d87d306 43-51
+crates/bm8563/src/lib.rs
+  s_d39ee39ff43f37::t_aeda0e7d87d306 536
+sidecar/src/stackchan_sidecar/auth.py
+  s_d39ee39ff43f37::t_aeda0e7d87d306 21
+sidecar/tests/test_companion.py
+  s_d39ee39ff43f37::t_60716914a41fca 3-4,12,15,506-540
+  s_d39ee39ff43f37::t_aeda0e7d87d306 5,7,10,13,23-25,51,59,66-72,75,77-78,81-82,87-94,99-104,108-111,116-308,310-436,440,494,547,552,563,567-576,598
+sidecar/web/src/state.ts
+  s_d39ee39ff43f37::t_aeda0e7d87d306 1-2,89-100,114,118
+sidecar/web/package.json
+  s_d39ee39ff43f37::t_aeda0e7d87d306 17
+crates/stackchan-sim/src/bin/config.rs
+  s_d39ee39ff43f37::t_aeda0e7d87d306 70,78,146,220-235
+  s_d39ee39ff43f37::t_488a268908b8b4 236
+crates/stackchan-firmware/Cargo.toml
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3
+crates/stackchan-net/src/bare_json.rs
+  s_d39ee39ff43f37::t_aeda0e7d87d306 2430-2442
+  s_d39ee39ff43f37::t_686a0781b05ed4 2429
+crates/stackchan-net/README.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 89
+crates/stackchan-firmware/src/net/http.rs
+  s_d39ee39ff43f37::t_aeda0e7d87d306 106,115,119-124,152,166-167,419-420,423-426,728-729
+crates/stackchan-net/src/bare.rs
+  s_d39ee39ff43f37::t_aeda0e7d87d306 491
+sidecar/src/stackchan_sidecar/companion.py
+  s_d39ee39ff43f37::t_aeda0e7d87d306 4-5,13-17,25-26,32-33,36-37,54-57,68-87,100-149,160,189,206,224,270
+  s_d39ee39ff43f37::t_60716914a41fca 27,216,220
+  s_d39ee39ff43f37::t_0c3687da9911bf 218-219
+crates/stackchan-sim/CHANGELOG.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 3-11
+sidecar/README.md
+  s_d39ee39ff43f37::t_aeda0e7d87d306 147-188
+sidecar/tests/test_companion_sessions.py
+  s_d39ee39ff43f37::t_aeda0e7d87d306 1-27
+Cargo.lock
+  s_d39ee39ff43f37::t_fe5d5645b22095 616,5041,5097,5109
+sidecar/web/package-lock.json
+  s_d39ee39ff43f37::t_801868a281ca68 16,19-22,25-26,29-35,39-41,43,47-49,64-66,81-83,98-100,115-117,132-134,152-154,172-174,192-194,212-214,232-234,252-254,269-271,279,282,286-288,303-305,320-322,420-422,436-446,450-452,471-473,492-494,513-515,534-536,555-557,562-564,579-581,586-588,603-605,610-612,627-629,634-636,651-653,672-674,700-702,718-735,757-759,777,779,786-788,792,802-817,821-823,827,868-870,874-877,890-891,895
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13a9d2a066c2cd7738d344d75defe5bd44decbb3",
+  "prompts": {},
+  "sessions": {
+    "s_d39ee39ff43f37": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55afc4af-dbfc-4cd1-b774-be94940b0b0b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
