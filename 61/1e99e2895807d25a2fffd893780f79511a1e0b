@@ -1,0 +1,37 @@
+sidecar/web/src/session.ts
+  s_149fb0823ff71e::t_a3b5444ba4c2a5 2-4,11,70-72,75
+sidecar/web/src/styles.css
+  s_149fb0823ff71e::t_a3b5444ba4c2a5 250,259
+sidecar/web/src/actions.ts
+  s_149fb0823ff71e::t_a3b5444ba4c2a5 13-19
+sidecar/src/stackchan_sidecar/companion_sessions.py
+  s_149fb0823ff71e::t_a3b5444ba4c2a5 1-40
+sidecar/tests/test_companion_sessions.py
+  s_149fb0823ff71e::t_4a8bd0722e6ca0 1-27
+sidecar/tests/test_companion.py
+  s_149fb0823ff71e::t_4a8bd0722e6ca0 3,5,21,308-336,339-427
+  s_149fb0823ff71e::t_acc599a5da60a5 337-338
+  s_149fb0823ff71e::t_d2b6286453f5d1 428-429
+sidecar/README.md
+  s_149fb0823ff71e::t_a3b5444ba4c2a5 156-159,173-178
+sidecar/src/stackchan_sidecar/companion.py
+  s_149fb0823ff71e::t_a3b5444ba4c2a5 25-27,37,72-77,81-87,101-109,112-122,138-139,160,189,206,217
+sidecar/web/index.html
+  s_149fb0823ff71e::t_a3b5444ba4c2a5 77,79-80,88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "611e99e2895807d25a2fffd893780f79511a1e0b",
+  "prompts": {},
+  "sessions": {
+    "s_149fb0823ff71e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96527d1-fd97-4eee-a596-acbffef26254",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
