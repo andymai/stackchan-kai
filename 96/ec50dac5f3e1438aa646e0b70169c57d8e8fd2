@@ -1,0 +1,40 @@
+crates/stackchan-net/src/bare.rs
+  s_149fb0823ff71e::t_98e6dc1ef7bf7d 491
+crates/stackchan-net/src/lib.rs
+  s_149fb0823ff71e::t_431382ef4260f3 60
+crates/stackchan-net/src/http_auth.rs
+  s_149fb0823ff71e::t_431382ef4260f3 1-123
+crates/stackchan-firmware/src/net/http.rs
+  s_149fb0823ff71e::t_431382ef4260f3 106,115,119-124,152,166-167,419-420,423-426,728-729
+crates/stackchan-net/src/config.rs
+  s_149fb0823ff71e::t_431382ef4260f3 25-26,36,151-154,158
+crates/stackchan-firmware/README.md
+  s_149fb0823ff71e::t_431382ef4260f3 124-126
+docs/http.md
+  s_149fb0823ff71e::t_98e6dc1ef7bf7d 11-12,56-57,386,389-399,418-424,516,524,552,554-563,581,583-593
+web/src/components/Settings.tsx
+  s_149fb0823ff71e::t_98e6dc1ef7bf7d 240-247
+web/src/auth.ts
+  s_149fb0823ff71e::t_98e6dc1ef7bf7d 1-2,23-34,41
+crates/stackchan-net/README.md
+  s_149fb0823ff71e::t_431382ef4260f3 89
+docs/behavior.md
+  s_149fb0823ff71e::t_98e6dc1ef7bf7d 74,78-79
+  s_149fb0823ff71e::t_79ef533a812d40 80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "96ec50dac5f3e1438aa646e0b70169c57d8e8fd2",
+  "prompts": {},
+  "sessions": {
+    "s_149fb0823ff71e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96527d1-fd97-4eee-a596-acbffef26254",
+        "model": "unknown"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
