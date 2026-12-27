@@ -1,3 +1,4 @@
+import os
 import sys
 import types
 
@@ -11,6 +12,7 @@ from .conftest import TEST_TOKEN
 
 def _settings(**overrides: object) -> Settings:
     base: dict[str, object] = {
+        "_env_file": None,
         "SIDECAR_BEARER_TOKEN": TEST_TOKEN,
         "ANTHROPIC_API_KEY": "sk-ant-test",
         "OPENAI_API_KEY": "sk-openai-test",
@@ -18,6 +20,14 @@ def _settings(**overrides: object) -> Settings:
     }
     base.update(overrides)
     return Settings(**base)  # type: ignore[arg-type]
+
+
+@pytest.fixture(autouse=True)
+def no_model_in_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The settings accept each variable name in lower case and in upper case.
+    for name in list(os.environ):
+        if name.lower() in ("stt_model", "llm_model"):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)

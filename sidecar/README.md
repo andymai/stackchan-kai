@@ -28,7 +28,7 @@ defensively. `emotion` is one of `neutral`, `happy`, `sleepy`, `surprised`,
 `sad`, `angry`. Unknown values fall back to `neutral`.
 
 On a graceful failure (provider timeout, transient error exhausted retries,
-LLM tool-use parse failure, no speech in the audio) the sidecar still returns
+LLM tool-use parse failure, empty transcript) the sidecar still returns
 200 with the same envelope plus an `error` member, so the firmware lands a
 meaningful toast:
 
@@ -92,8 +92,10 @@ head -c 32000 /dev/zero | curl -s \
   http://localhost:8080/v1/listen | jq
 ```
 
-Silence has no speech in it, so the reply has the error code `no_speech` and the
-LLM gets no call. POST a recording of a voice to test the LLM too.
+The request sends silence. The default provider, `faster_whisper`, gives an
+empty transcript for it, so the reply has the error code `no_speech` and the LLM
+gets no call. POST a recording of a voice to test the LLM too. With `openai` or
+`deepgram`, the LLM gets a call when the service returns words for silence.
 
 ## Personas
 
