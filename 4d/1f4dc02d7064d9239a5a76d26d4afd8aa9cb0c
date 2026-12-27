@@ -1,0 +1,29 @@
+crates/stackchan-net/src/blufi.rs
+  s_16e4c3aefa66e5::t_fd146b4ef580dd 19-20,86-87,269-270,363-365,442-445,459,462,466-469,471-473,483-612,885-996
+  s_16e4c3aefa66e5::t_c32d403dba7643 997
+crates/stackchan-firmware/src/ble/mod.rs
+  s_16e4c3aefa66e5::t_14c3ac5e2dfecb 32
+crates/stackchan-firmware/src/net/wifi.rs
+  s_16e4c3aefa66e5::t_14c3ac5e2dfecb 5-9,11-14,24-26,67-70,98-101,104,138-159,271-281
+  s_16e4c3aefa66e5::t_1e65d1afa786f3 31-34
+crates/stackchan-firmware/src/ble/server.rs
+  s_16e4c3aefa66e5::t_64b6f58a8b4cd0 75
+  s_16e4c3aefa66e5::t_14c3ac5e2dfecb 1681-1683
+  s_16e4c3aefa66e5::t_c7ba9f60046708 24-25,89,322,626-627,642-644,655,674,747-751,983-984,1127,1137-1138,1141-1149,1151,1153-1154,1277-1278,1368-1370,1388,1629-1631,1658-1659,1673-1680,1684-1687,1690,1693-1695,1705,1791
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4d1f4dc02d7064d9239a5a76d26d4afd8aa9cb0c",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
