@@ -27,7 +27,11 @@ beats pulling a full HTTP framework into the firmware target.
 | GET    | `/sensors`       | Live IMU / ambient / audio-RMS / body-touch sample   |
 | GET    | `/sensor-history` | Rolling 60-second window of one-per-second sensor snapshots, oldest first |
 | GET    | `/hardware/status` | Boot-time servo-power-rail health (servo-power only, not a full hardware rollup) |
+| GET    | `/tasks`         | Heartbeat count of the audio, IMU, ambient, power, and head tasks in the last 5 s, with a `stale` flag |
+| GET    | `/events`        | Event log since boot, oldest first; the ring keeps only the latest entries |
 | GET    | `/camera/snapshot` | Most recent `/sd/CAPTURE.565` frame as raw QVGA RGB565 BE |
+| POST   | `/camera/mode`   | Switch the LCD between camera preview and avatar     |
+| POST   | `/camera/capture` | Write the latest camera frame to `/sd/CAPTURE.565`  |
 | GET    | `/state/stream`  | Server-Sent Events stream of state changes          |
 | GET    | `/state/ws`      | WebSocket stream of state changes (RFC 6455)        |
 | GET    | `/head/offsets`  | Current yaw + tilt zero-point offsets               |
@@ -36,7 +40,11 @@ beats pulling a full HTTP framework into the firmware target.
 | POST   | `/crash/clear`   | Delete `/sd/CRASH.LOG` (idempotent)                 |
 | POST   | `/emotion`       | Set affect with hold timer                          |
 | POST   | `/look-at`       | Aim head + eyes with hold timer                     |
+| POST   | `/look-at-point` | Aim head + eyes at a 3D point with hold timer       |
+| POST   | `/face-target`   | Aim head + eyes at a point in the camera frame with hold timer |
 | POST   | `/reset`         | Clear active emotion / look-at hold                 |
+| POST   | `/sleep`         | Eyes shut, head limp, LEDs dark, no sound; empty body |
+| POST   | `/wake`          | End sleep; empty body. A touch or a short press on the power button does the same |
 | POST   | `/speak`         | Play a baked phrase / chirp through the speaker      |
 | POST   | `/listen`        | Open a 3-second listen window — Ear decorator + ack chirp |
 | POST   | `/pair`          | Open ESP-NOW pairing window with hold timer         |
@@ -51,13 +59,21 @@ beats pulling a full HTTP framework into the firmware target.
 | POST   | `/mute`          | Mute / un-mute output stage; persisted to SD         |
 | POST   | `/toast`         | Push a short toast band (warn / error); 3-second TTL |
 | GET    | `/settings`      | Persisted config (PSK + token redacted)             |
+| GET    | `/settings/backup` | Persisted config with the real PSK and tokens, to restore through `PUT /settings` |
 | PUT    | `/settings`      | Replace persisted config; atomic SD writeback        |
+| POST   | `/restart`       | Reboot after about 200 ms; empty body, answers `202` |
+| POST   | `/factory-reset` | Delete the config, BLE bonds, last capture, and crash log from SD, then reboot; body `{"confirm":"erase"}`, answers `202` |
 | POST   | `/firmware/update` | Signed OTA image; flashes the idle slot and reboots |
 
-Write routes (`PUT`, all `POST`) require `Authorization: Bearer <token>`
-when `auth.token` is configured. Reads are always unauthenticated.
-`POST /firmware/update` is stricter: it needs a token even when
-`auth.token` is empty, and answers `401` until one is configured.
+Write routes (`PUT`, all `POST`) and `GET /settings/backup` require
+`Authorization: Bearer <token>` when `auth.token` is configured. All
+other reads are always unauthenticated. `POST /firmware/update`,
+`POST /restart`, and `POST /factory-reset` are stricter: they need a
+token even when `auth.token` is empty, and answer `401` until one is
+configured.
+
+With an empty `auth.token`, any client on the LAN can read the Wi-Fi
+password from `GET /settings/backup`.
 
 ## Live state
 
@@ -188,6 +204,34 @@ The handler writes `mind.attention = Attention::Tracking { target }`.
 `HeadFromAttention` and `GazeFromAttention` translate that into
 motor + eye motion. While the hold is active, fresh tracking
 observations from the camera don't stomp the operator's target.
+
+### `POST /look-at-point`
+
+```
+$ curl -X POST http://stackchan.local/look-at-point \
+       -H 'Content-Type: application/json' \
+       -d '{"x":0.3,"y":0.1,"z":1.0}'
+```
+
+| Field    | Type | Required | Notes                                       |
+|----------|------|----------|---------------------------------------------|
+| x, y, z  | f32  | yes      | Point as seen from the head: `+x` right, `+y` up, `+z` forward. Only the direction counts, so any unit works. The origin gets `400`. |
+| hold_ms  | u32  | no       | Default 30 000.                             |
+
+### `POST /face-target`
+
+For a face or object detector that runs on a different computer.
+
+```
+$ curl -X POST http://stackchan.local/face-target \
+       -H 'Content-Type: application/json' \
+       -d '{"x":-0.4,"y":0.2,"hold_ms":500}'
+```
+
+| Field    | Type | Required | Notes                                       |
+|----------|------|----------|---------------------------------------------|
+| x, y     | f32  | yes      | Point in the camera frame, `-1.0..=1.0`. `(0, 0)` is the center, `+x` is right, `+y` is down. |
+| hold_ms  | u32  | no       | Default 30 000. Use a value a little longer than the time between two requests. |
 
 ### `POST /reset`
 
