@@ -19,6 +19,7 @@ features are deliberately out of scope.
 ## Key Files
 
 - `src/lib.rs` — `ADDRESS`, register constants, `DateTime` struct (year / month / day / weekday / hours / minutes / seconds), `Bm8563` driver, `init` / `read_datetime` / `write_datetime`, pure `encode_datetime` / `decode_datetime` / `format_datetime` / BCD helpers, round-trip + century-bit + saturation tests
+- `src/unix.rs` — `DateTime::from_unix_secs`: seconds since 1970-01-01 to UTC calendar fields
 
 ## Bus + Addressing
 
