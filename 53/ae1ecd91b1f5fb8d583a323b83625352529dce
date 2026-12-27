@@ -1,0 +1,21 @@
+web/src/components/PosePad.tsx
+  s_16e4c3aefa66e5::t_2a4ba58dba06da 1,12-13,39-41,73
+web/src/components/Settings.tsx
+  s_16e4c3aefa66e5::t_d0a18da7929baa 118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "53ae1ecd91b1f5fb8d583a323b83625352529dce",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "unknown"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
