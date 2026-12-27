@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "bm8563"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "embedded-hal-async",
 ]
@@ -5038,7 +5038,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-firmware"
-version = "0.116.1"
+version = "0.116.2"
 dependencies = [
  "aw88298",
  "aw9523",
@@ -5094,7 +5094,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-net"
-version = "0.18.1"
+version = "0.18.2"
 dependencies = [
  "ed25519-compact",
  "heapless 0.9.4",
@@ -5106,7 +5106,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-sim"
-version = "0.24.3"
+version = "0.24.4"
 dependencies = [
  "ed25519-compact",
  "eframe",
