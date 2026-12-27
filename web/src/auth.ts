@@ -20,16 +20,18 @@ function authHeaders(extra: HeadersInit = {}): HeadersInit {
   return { ...extra, Authorization: `Bearer ${token}` };
 }
 
-const NO_TOKEN_HELP =
-  "The robot has no token. Set auth.token in STACKCHAN.RON on the SD card, then restart.";
-
+// What to do when no token can work, or null when the robot has one.
 // GET /settings shows a configured token as "***" and answers 503 when no
 // config is loaded.
-async function robotHasToken(): Promise<boolean> {
+async function missingTokenHelp(): Promise<string | null> {
   const res = await fetch("/settings");
-  if (!res.ok) return res.status !== 503;
+  if (res.status === 503) {
+    return "The robot has no SD card. Set auth.token in STACKCHAN.RON on a card, put it in, then restart.";
+  }
+  if (!res.ok) return null;
   const config = (await res.json()) as Settings;
-  return config.auth.token !== "";
+  if (config.auth.token !== "") return null;
+  return "The robot has no token. Set auth.token in STACKCHAN.RON on the SD card, then restart.";
 }
 
 export async function authedFetch(
@@ -38,7 +40,8 @@ export async function authedFetch(
 ): Promise<Response> {
   let res = await fetch(path, { ...init, headers: authHeaders(init.headers) });
   if (res.status === 401) {
-    if (!(await robotHasToken())) throw new Error(NO_TOKEN_HELP);
+    const help = await missingTokenHelp();
+    if (help != null) throw new Error(help);
     const next = prompt("Auth token required. Enter Bearer token:", getAuthToken());
     if (next != null) {
       setAuthToken(next);
