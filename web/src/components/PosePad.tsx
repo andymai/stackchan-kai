@@ -1,15 +1,15 @@
-import { Show, createEffect, createMemo, createSignal } from "solid-js";
+import { Show, createMemo, createSignal } from "solid-js";
 import { postJson } from "../auth";
-import { type Pos, heldTarget } from "../pose";
 import { showToast, snapshot } from "../store";
 
 const PAN_RANGE = 60;
 const TILT_RANGE = 30;
 const HOLD_MS = 30_000;
-const SETTLE_MS = 1_000;
 
 const PAD_W = 320;
 const PAD_H = 200;
+
+type Pos = { pan: number; tilt: number };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -32,19 +32,13 @@ function poseToPad(p: Pos): { x: number; y: number } {
 export function PosePad() {
   const [target, setTarget] = createSignal<Pos>({ pan: 0, tilt: 0 });
   const [dragging, setDragging] = createSignal(false);
-  const [sent, setSent] = createSignal<Pos | null>(null);
   let svgEl: SVGSVGElement | undefined;
-
-  const reported = createMemo<Pos | null>(() => {
-    const p = snapshot()?.head_pose;
-    return p ? { pan: Math.round(p.pan_deg), tilt: Math.round(p.tilt_deg) } : null;
-  });
-
-  createEffect(() => setSent(heldTarget(sent(), reported())));
 
   const commanded = createMemo<Pos>(() => {
     if (dragging()) return target();
-    return sent() ?? reported() ?? target();
+    const s = snapshot();
+    if (!s) return target();
+    return { pan: Math.round(s.head_pose.pan_deg), tilt: Math.round(s.head_pose.tilt_deg) };
   });
 
   const actual = createMemo<Pos | null>(() => {
@@ -52,16 +46,11 @@ export function PosePad() {
     return a ? { pan: a.pan_deg, tilt: a.tilt_deg } : null;
   });
 
-  const release = (p: Pos) => setSent((curr) => (curr === p ? null : curr));
-
   const send = async (p: Pos) => {
-    setSent(p);
     try {
       await postJson("/look-at", { pan_deg: p.pan, tilt_deg: p.tilt, hold_ms: HOLD_MS });
       showToast(`look-at ${p.pan}°, ${p.tilt}°`);
-      setTimeout(() => release(p), SETTLE_MS);
     } catch (e) {
-      release(p);
       showToast((e as Error).message, true);
     }
   };
@@ -80,8 +69,8 @@ export function PosePad() {
 
   const onPointerUp = () => {
     if (!dragging()) return;
-    void send(target());
     setDragging(false);
+    void send(target());
   };
 
   const center = () => {

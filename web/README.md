@@ -40,7 +40,6 @@ src/
   types.ts                  - AvatarSnapshot / Settings shapes
   auth.ts                   - localStorage Bearer token + authedFetch wrapper
   store.ts                  - Solid signals: snapshot, conn, toast
-  pose.ts                   - pose pad: how long the marker holds a sent target
   components/
     Sidebar.tsx             - section nav, brand, link status
     StatusBar.tsx           - sticky telemetry strip (face + emotion + pose + battery + wifi + audio)

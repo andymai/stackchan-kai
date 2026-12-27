@@ -115,7 +115,7 @@ export function Settings() {
       const reply = (await res.json().catch(() => ({}))) as { reboot_required?: boolean };
       showToast(
         reply.reboot_required
-          ? "saved — reboot to apply all changes"
+          ? "saved — reboot to apply mdns / sntp / tracker changes"
           : "saved — applied without reboot",
       );
     } catch (e) {
