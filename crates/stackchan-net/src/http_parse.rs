@@ -81,6 +81,13 @@ pub fn declared_content_length(headers: &[u8]) -> Result<Option<usize>, ParseErr
     Ok(None)
 }
 
+/// Whether `target` can go into a request line as a path on the
+/// connected host (RFC 9112 §3.2.1, origin-form).
+#[must_use]
+pub fn is_origin_form(target: &str) -> bool {
+    target.starts_with('/') && target.bytes().all(|b| b.is_ascii_graphic())
+}
+
 /// How many bytes of a response body a client reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BodyLimit {
@@ -361,6 +368,21 @@ mod tests {
             declared_content_length(b"HTTP/1.1 200 OK\r\nContent-Lengthful: 42\r\n\r\n"),
             Ok(None)
         );
+    }
+
+    #[test]
+    fn origin_form_is_a_path_without_a_host() {
+        assert!(is_origin_form("/v1/audio/abc123"));
+        assert!(is_origin_form("/v1/audio?id=abc123"));
+        assert!(!is_origin_form("http://192.168.1.10:8080/v1/audio/abc123"));
+        assert!(!is_origin_form("v1/audio/abc123"));
+        assert!(!is_origin_form(""));
+    }
+
+    #[test]
+    fn origin_form_cannot_end_the_request_line() {
+        assert!(!is_origin_form("/v1/audio HTTP/1.1"));
+        assert!(!is_origin_form("/v1/audio\r\nX-Session-Id: 1"));
     }
 
     /// Cap that the audio clients use.

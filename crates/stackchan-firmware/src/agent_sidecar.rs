@@ -56,7 +56,9 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
 use stackchan_core::Emotion;
 use stackchan_core::input::RemoteCommand;
-use stackchan_net::http_parse::{BodyLimit, declared_content_length, find_subsequence};
+use stackchan_net::http_parse::{
+    BodyLimit, declared_content_length, find_subsequence, is_origin_form,
+};
 
 use stackchan_core::voice::Priority;
 use stackchan_tts::BufferedSource;
@@ -197,9 +199,9 @@ fn parse_sidecar_url(s: &str) -> Option<SidecarEndpoint> {
 
 /// Max byte length for the cached `audio_url` from a sidecar reply.
 ///
-/// The sidecar returns relative paths like `/v1/audio/<32-hex-token>`
-/// (≈ 42 bytes); 128 bytes leaves headroom for absolute-URL variants
-/// without an alloc on the hot reply-parse path.
+/// The sidecar returns paths like `/v1/audio/<32-hex-token>`
+/// (≈ 42 bytes); 128 bytes leaves headroom without an alloc on the hot
+/// reply-parse path.
 const AUDIO_URL_MAX_BYTES: usize = 128;
 
 /// Parsed `/v1/listen` reply body — text + emotion + optional
@@ -207,7 +209,7 @@ const AUDIO_URL_MAX_BYTES: usize = 128;
 ///
 /// `audio_url` is `Some(...)` only when the sidecar synthesised TTS;
 /// `"audio_url": null` (synthesis failed but text + emotion still
-/// shipped) and an absent field both parse as `None`.
+/// shipped), an absent field, and an absolute URL all parse as `None`.
 #[derive(Debug, Clone)]
 struct SidecarReply {
     /// Operator-visible reply text. Bounded at 256 chars because the
@@ -215,10 +217,8 @@ struct SidecarReply {
     text: heapless::String<256>,
     /// Optional emotion tag — drives `SetEmotion` on the avatar.
     emotion: Option<Emotion>,
-    /// Optional playback URL — `None` when synthesis failed or the
-    /// sidecar didn't include the field. Stored as the literal
-    /// returned string (relative or absolute) so the fetcher can
-    /// decide how to join it with the sidecar base URL.
+    /// Playback path on the sidecar host. The fetcher writes it into
+    /// the request line as it is.
     audio_url: Option<heapless::String<AUDIO_URL_MAX_BYTES>>,
 }
 
@@ -229,7 +229,7 @@ struct SidecarReply {
 enum PostError {
     /// `TcpSocket::connect` returned an error or timed out.
     Connect,
-    /// Request header didn't fit in the 512-byte heapless string.
+    /// Request header didn't fit in [`HEADER_CAPACITY`] bytes.
     /// Realistic sidecar URLs won't trigger this; pathological
     /// `agent_sidecar_url` values might.
     HeaderTooLong,
@@ -254,7 +254,7 @@ enum PostError {
 enum FetchError {
     /// `TcpSocket::connect` returned an error or timed out.
     Connect,
-    /// Request header didn't fit in the heapless string.
+    /// Request header didn't fit in [`HEADER_CAPACITY`] bytes.
     HeaderTooLong,
     /// `socket.write_all` returned an error before the request
     /// flushed.
@@ -963,6 +963,13 @@ fn parse_reply_body(body: &str) -> Result<SidecarReply, PostError> {
     }
     let emotion = extract_string(body, "\"emotion\"").and_then(parse_emotion);
     let audio_url = extract_string(body, "\"audio_url\"").and_then(|raw| {
+        if !is_origin_form(raw) {
+            defmt::warn!(
+                "agent-sidecar: audio_url '{=str}' is not a path on the sidecar; dropped",
+                raw
+            );
+            return None;
+        }
         let mut s: heapless::String<AUDIO_URL_MAX_BYTES> = heapless::String::new();
         for ch in raw.chars() {
             if s.push(ch).is_err() {
@@ -973,7 +980,7 @@ fn parse_reply_body(body: &str) -> Result<SidecarReply, PostError> {
                 return None;
             }
         }
-        if s.is_empty() { None } else { Some(s) }
+        Some(s)
     });
     Ok(SidecarReply {
         text: text_out,
@@ -1322,7 +1329,7 @@ mod tests {
         // A URL longer than AUDIO_URL_MAX_BYTES (128) can't be ferried
         // to the fetcher, so we drop it to `None` rather than carry a
         // truncated value the fetch couldn't actually use.
-        let long = "a".repeat(200);
+        let long = alloc::format!("/{}", "a".repeat(200));
         let body = alloc::format!(r#"{{"text":"hi","audio_url":"{long}"}}"#);
         let reply = parse_reply_body(&body).unwrap();
         assert!(reply.audio_url.is_none());
