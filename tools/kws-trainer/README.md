@@ -78,7 +78,9 @@ Operator-facing knobs:
 
 - `--val-fraction` / `--test-fraction` (defaults 0.15 each) —
   per-label stratified hold-out, so a small `silence` bucket isn't
-  crowded out of validation by a much larger `negative` bucket.
+  crowded out of validation by a much larger `negative` bucket. With
+  the defaults, a label needs at least 4 files to get one in each
+  hold-out split. The tool prints a warning when a label gets none.
 - `--strict` — exit non-zero if any WAV is rejected (wrong sample
   rate, stereo, < 0.5 s). Useful in CI; default behaviour logs and
   continues so a single bad file doesn't stop manifest generation.
