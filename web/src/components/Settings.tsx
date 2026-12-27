@@ -237,12 +237,14 @@ export function Settings() {
           </button>
         </div>
         <small>
-          PSK, auth token, and sidecar bearer token show as <code>***</code> in
-          GET and pre-fill into the form. Submit unchanged to keep the current
-          value, clear the field to disable (open AP / auth off / no Authorization
-          header), or type a new value to overwrite. Download backup calls
-          GET /settings/backup, which is the one auth-gated read — restore by
-          pasting the file contents back into the form fields.
+          Save and Download backup need the auth token of the robot. The first
+          token comes from <code>auth.token</code> in STACKCHAN.RON on the SD
+          card. PSK, auth token, and sidecar bearer token show as{" "}
+          <code>***</code> in GET and pre-fill into the form. Submit unchanged to
+          keep the current value, clear the field to remove it (open AP / no auth
+          token / no Authorization header), or type a new value to overwrite.
+          Download backup calls GET /settings/backup, which is the one auth-gated
+          read — restore by pasting the file contents back into the form fields.
         </small>
       </form>
     </section>

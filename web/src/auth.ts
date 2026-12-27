@@ -1,3 +1,5 @@
+import type { Settings } from "./types";
+
 const TOKEN_KEY = "stackchan-auth-token";
 
 export function getAuthToken(): string {
@@ -18,12 +20,25 @@ function authHeaders(extra: HeadersInit = {}): HeadersInit {
   return { ...extra, Authorization: `Bearer ${token}` };
 }
 
+const NO_TOKEN_HELP =
+  "The robot has no token. Set auth.token in STACKCHAN.RON on the SD card, then restart.";
+
+// GET /settings shows a configured token as "***" and answers 503 when no
+// config is loaded.
+async function robotHasToken(): Promise<boolean> {
+  const res = await fetch("/settings");
+  if (!res.ok) return res.status !== 503;
+  const config = (await res.json()) as Settings;
+  return config.auth.token !== "";
+}
+
 export async function authedFetch(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
   let res = await fetch(path, { ...init, headers: authHeaders(init.headers) });
   if (res.status === 401) {
+    if (!(await robotHasToken())) throw new Error(NO_TOKEN_HELP);
     const next = prompt("Auth token required. Enter Bearer token:", getAuthToken());
     if (next != null) {
       setAuthToken(next);

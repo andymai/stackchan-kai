@@ -121,8 +121,9 @@ firmware runs these services on the LAN:
   `/speak`, `/settings`, `/dance`, `/motion`, `/face-geometry`,
   `/listen`, `/toast`, `/mcp`, `/health`, `/events`, `/crash`,
   `/firmware/update`. Write routes (`PUT`, `POST`) are gated on `auth.token`
-  from the boot config — empty token (default) leaves the LAN open;
-  non-empty token requires `Authorization: Bearer <token>`. Full
+  from the boot config. `PUT /settings`, `GET /settings/backup`, and
+  the restart, reset, and update routes always need the token; the
+  other write routes need it when it is set. Full
   route table, body shapes, error codes in
   [docs/http.md](../../docs/http.md).
 - **mDNS** — advertises `<hostname>.local` (A) plus the DNS-SD
