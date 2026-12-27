@@ -92,10 +92,13 @@ const PY32_SERVO_POWER_PIN: u8 = 0;
 /// Boot attempts to raise the servo-power pin before giving up. The
 /// failure mode covered is a transient I²C glitch on the cold-boot bus
 /// (same class as the AXP2101 retry); a dead rail MOSFET or absent PY32
-/// just costs `(N-1) × SERVO_POWER_SETTLE_MS` extra boot latency before
+/// just costs `(N-1) × SERVO_POWER_RETRY_MS` extra boot latency before
 /// the non-fatal give-up. Kept low so a genuinely-missing co-processor
 /// never stalls boot for long.
 const SERVO_POWER_MAX_ATTEMPTS: u8 = 3;
+
+/// Retry delay between failed attempts to raise the servo-power pin.
+const SERVO_POWER_RETRY_MS: u64 = 200;
 
 /// Retry delay between failed AXP2101 init attempts. Covers transient
 /// I²C glitches during cold boot.
@@ -270,7 +273,6 @@ pub async fn bringup(
 async fn enable_servo_power(
     i2c: &mut I2c<'static, esp_hal::Async>,
 ) -> crate::servo_power::ServoPowerStatus {
-    let mut last_err = None;
     for attempt in 1..=SERVO_POWER_MAX_ATTEMPTS {
         let mut py = py32::Py32::new(&mut *i2c);
         match py.configure_output_pin(PY32_SERVO_POWER_PIN, true).await {
@@ -296,17 +298,15 @@ async fn enable_servo_power(
                     SERVO_POWER_MAX_ATTEMPTS,
                     defmt::Debug2Format(&e)
                 );
-                last_err = Some(e);
                 if attempt < SERVO_POWER_MAX_ATTEMPTS {
-                    Timer::after(Duration::from_millis(SERVO_POWER_SETTLE_MS)).await;
+                    Timer::after(Duration::from_millis(SERVO_POWER_RETRY_MS)).await;
                 }
             }
         }
     }
     defmt::warn!(
-        "PY32: servo-power enable incomplete after {=u8} attempts ({}) — servos may stay unpowered",
-        SERVO_POWER_MAX_ATTEMPTS,
-        defmt::Debug2Format(&last_err)
+        "PY32: servo-power enable incomplete after {=u8} attempts — servos may stay unpowered",
+        SERVO_POWER_MAX_ATTEMPTS
     );
     crate::event_log::record(
         crate::event_log::Kind::Warn,
