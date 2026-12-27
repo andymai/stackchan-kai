@@ -91,19 +91,6 @@ impl EspNowKind {
             _ => None,
         }
     }
-
-    /// True iff this kind expects a non-empty JSON body.
-    #[must_use]
-    pub const fn has_body(self) -> bool {
-        match self {
-            Self::Heartbeat | Self::Reset => false,
-            Self::SetEmotion
-            | Self::LookAt
-            | Self::Speak
-            | Self::EnterPairing
-            | Self::PoseMirror => true,
-        }
-    }
 }
 
 /// Decode failure for a received ESP-NOW frame.
@@ -507,18 +494,6 @@ mod tests {
         // Wire byte for PoseMirror must stay 0x06 — every shipped
         // remote depends on this value being stable.
         assert_eq!(EspNowKind::PoseMirror as u8, 0x06);
-    }
-
-    #[test]
-    fn has_body_distinguishes_bodyless_kinds() {
-        // Heartbeat + Reset carry no JSON body; everything else does.
-        assert!(!EspNowKind::Heartbeat.has_body());
-        assert!(!EspNowKind::Reset.has_body());
-        assert!(EspNowKind::SetEmotion.has_body());
-        assert!(EspNowKind::LookAt.has_body());
-        assert!(EspNowKind::Speak.has_body());
-        assert!(EspNowKind::EnterPairing.has_body());
-        assert!(EspNowKind::PoseMirror.has_body());
     }
 
     #[test]

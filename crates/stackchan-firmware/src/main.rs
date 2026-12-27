@@ -1570,11 +1570,10 @@ async fn main(spawner: Spawner) -> ! {
 
     // BLE peripheral — brought up ONLY when no Wi-Fi SSID is configured.
     // BLE (Hardware Buddy bridge) and Wi-Fi (HTTP/MCP plane) are mutually
-    // exclusive: running both needs radio coexistence, whose buffers plus
-    // BLE's own exhaust the scarce internal-SRAM heap and make the Wi-Fi MAC
-    // fail to start with `NoMem`. With an SSID present we skip BLE so the
-    // Wi-Fi stack gets that internal RAM. Address + name derive from the
-    // eFuse MAC for a stable cross-reboot identity.
+    // exclusive: with BLE up, too little of the scarce internal-SRAM heap is
+    // left, and the Wi-Fi MAC fails to start with `NoMem`. With an SSID
+    // present we skip BLE so the Wi-Fi stack gets that internal RAM. Address
+    // + name derive from the eFuse MAC for a stable cross-reboot identity.
     if net_config.wifi.ssid.trim().is_empty() {
         #[allow(clippy::items_after_statements)]
         static BLE_NAME: StaticCell<heapless::String<32>> = StaticCell::new();

@@ -39,8 +39,8 @@
 //!
 //! Mutually exclusive with Wi-Fi: BLE is brought up only when no Wi-Fi
 //! SSID is configured (see `main.rs`). The two never share the radio, so
-//! esp-radio's `coex` feature is left off — enabling it would only reserve
-//! internal RAM the Wi-Fi MAC needs to start.
+//! esp-radio's `coex` feature is left off — enabling it would only add
+//! binary size and complexity.
 //!
 //! Sync-version note: trouble-host 0.5.x pulls
 //! `embassy-sync = 0.6` while the rest of the firmware uses 0.7.
