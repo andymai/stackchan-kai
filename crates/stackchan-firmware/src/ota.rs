@@ -4,16 +4,17 @@
 //! Layered on top of:
 //!
 //! - [`stackchan_net::ota::parse_and_verify`] for the SCFW framing +
-//!   ed25519 signature check (host-tested, deterministic).
+//!   Ed25519 + SLH-DSA signature checks (host-tested, deterministic).
 //! - [`esp_hal_ota::Ota`] for the partition-table parse + slot
 //!   selection + `otadata` pointer dance the bootloader needs to
 //!   pick up the new image on next boot.
 //!
 //! ## Build-time public key
 //!
-//! The verifier's public key is baked into the firmware at compile
+//! The verifier's public keys are baked into the firmware at compile
 //! time via the `STACKCHAN_OTA_PUBLIC_KEY` environment variable —
-//! 64 hex characters (32 bytes). When the variable is unset, OTA is
+//! 128 hex characters (32 bytes of Ed25519, then 32 of SLH-DSA), as
+//! `just ota pubkey` prints them. When the variable is unset, OTA is
 //! disabled at compile time: [`ota_enabled`] returns `false` and the
 //! HTTP route returns `503 Service Unavailable`. This is the
 //! offline-first stance: you can build + flash without an OTA
@@ -65,8 +66,8 @@ use esp_hal_ota::{Ota, OtaImgState};
 use esp_storage::FlashStorage;
 use stackchan_net::ota::{OTA_PUBLIC_KEY_LEN, OtaImageError, parse_and_verify};
 
-/// Build-time-baked Ed25519 public key (32 bytes), parsed from the
-/// `STACKCHAN_OTA_PUBLIC_KEY` env var as 64 lowercase hex chars.
+/// Build-time-baked Ed25519 and SLH-DSA public keys, parsed from the
+/// `STACKCHAN_OTA_PUBLIC_KEY` env var as hex.
 /// `None` disables OTA at compile time. Module-private — callers
 /// use [`ota_enabled`] for the feature-flag check.
 const OTA_PUBLIC_KEY: Option<[u8; OTA_PUBLIC_KEY_LEN]> =
@@ -83,9 +84,9 @@ pub const fn ota_enabled() -> bool {
     OTA_PUBLIC_KEY.is_some()
 }
 
-/// Decode a 64-character hex string into a 32-byte array at compile
-/// time. The build fails through a const-eval assertion if the input
-/// is malformed — better a clear compile-time message than silently
+/// Decode the hex public key into its byte array at compile time. The
+/// build fails through a const-eval assertion if the input is
+/// malformed — better a clear compile-time message than silently
 /// shipping a bad key.
 #[allow(
     clippy::panic,
@@ -94,8 +95,8 @@ pub const fn ota_enabled() -> bool {
 const fn decode_hex_pubkey(hex: &str) -> [u8; OTA_PUBLIC_KEY_LEN] {
     let b = hex.as_bytes();
     assert!(
-        b.len() == 64,
-        "STACKCHAN_OTA_PUBLIC_KEY must be exactly 64 hex chars"
+        b.len() == 2 * OTA_PUBLIC_KEY_LEN,
+        "STACKCHAN_OTA_PUBLIC_KEY must be exactly 128 hex chars; `just ota pubkey` prints it"
     );
     let mut out = [0u8; OTA_PUBLIC_KEY_LEN];
     let mut i = 0;
@@ -317,7 +318,7 @@ pub enum OtaPerformError {
     /// FLASH peripheral was never parked at boot — OTA is unreachable.
     /// Programming error: `install_flash_peripheral` not called.
     FlashUnavailable,
-    /// SCFW framing or ed25519 verification failed.
+    /// SCFW framing or signature verification failed.
     Image(#[defmt(Debug2Format)] OtaImageError),
     /// `esp-hal-ota` rejected the partition setup or chunk write.
     Flash(#[defmt(Debug2Format)] esp_hal_ota::OtaError),
@@ -354,7 +355,7 @@ const FLASH_CHUNK_BYTES: usize = 4096;
 ///
 /// - [`OtaPerformError::Disabled`] if the firmware was built without
 ///   `STACKCHAN_OTA_PUBLIC_KEY`.
-/// - [`OtaPerformError::Image`] if framing fails or the signature
+/// - [`OtaPerformError::Image`] if framing fails or either signature
 ///   doesn't verify.
 /// - [`OtaPerformError::Flash`] for partition / write failures.
 pub fn perform_update(image_bytes: &[u8]) -> Result<(), OtaPerformError> {
@@ -363,7 +364,7 @@ pub fn perform_update(image_bytes: &[u8]) -> Result<(), OtaPerformError> {
     };
     let payload = parse_and_verify(image_bytes, public_key)?;
     defmt::info!(
-        "ota: signature verified, payload {=usize} bytes — streaming to inactive slot",
+        "ota: signatures verified, payload {=usize} bytes — streaming to inactive slot",
         payload.len()
     );
 
