@@ -1,4 +1,6 @@
-from collections.abc import Iterator
+import asyncio
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -86,6 +88,34 @@ def client(
 @pytest.fixture
 def auth_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {TEST_TOKEN}"}
+
+
+@dataclass
+class KeepAliveServer:
+    url: str
+    body: bytes = b"{}"
+    connections: int = 0
+
+
+@pytest.fixture
+async def keep_alive_server() -> AsyncIterator[KeepAliveServer]:
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        state.connections += 1
+        while head := await reader.readuntil(b"\r\n\r\n"):
+            length = next(
+                int(line.split(b":")[1])
+                for line in head.split(b"\r\n")
+                if line.lower().startswith(b"content-length:")
+            )
+            await reader.readexactly(length)
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%b" % (len(state.body), state.body)
+            )
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    state = KeepAliveServer(url=f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/")
+    yield state
+    server.close()
 
 
 @pytest.fixture

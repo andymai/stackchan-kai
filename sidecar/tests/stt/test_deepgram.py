@@ -2,8 +2,11 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
 
 from stackchan_sidecar.stt.deepgram import DeepgramSTT
+
+from ..conftest import KeepAliveServer
 
 
 def _dg_response(payload: dict[str, Any]) -> httpx.Response:
@@ -55,6 +58,16 @@ async def test_transcribe_request_shape() -> None:
     assert headers["Content-Type"] == "audio/L16;rate=16000;channels=1"
     assert kwargs["params"] == {"model": "nova-2", "language": "en"}
     assert kwargs["content"] == pcm
+
+
+async def test_transcribe_calls_share_one_connection(
+    monkeypatch: pytest.MonkeyPatch, keep_alive_server: KeepAliveServer
+) -> None:
+    monkeypatch.setattr("stackchan_sidecar.stt.deepgram._ENDPOINT", keep_alive_server.url)
+    stt = DeepgramSTT(api_key="dg-key")
+    for _ in range(2):
+        await stt.transcribe(b"\x00\x00" * 800)
+    assert keep_alive_server.connections == 1
 
 
 async def test_transcribe_missing_channels_returns_empty() -> None:

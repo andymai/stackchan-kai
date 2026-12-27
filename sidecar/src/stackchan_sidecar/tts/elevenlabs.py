@@ -23,6 +23,8 @@ _ENDPOINT_TEMPLATE = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
 # non-English voices.
 _DEFAULT_MODEL = "eleven_turbo_v2_5"
 _DEFAULT_TIMEOUT_S = 30.0
+# The httpx default of 5 s is shorter than the pause between two replies.
+_KEEPALIVE_SECONDS = 60.0
 
 
 class ElevenLabsProvider:
@@ -41,7 +43,10 @@ class ElevenLabsProvider:
         self._api_key = api_key
         self._voice_id = voice_id
         self._model_id = model_id
-        self._timeout_seconds = timeout_seconds
+        self._client = httpx.AsyncClient(
+            timeout=timeout_seconds,
+            limits=httpx.Limits(keepalive_expiry=_KEEPALIVE_SECONDS),
+        )
 
     async def synthesize(self, text: str) -> TTSResult:
         if not self._api_key:
@@ -51,14 +56,12 @@ class ElevenLabsProvider:
         endpoint = _ENDPOINT_TEMPLATE.format(voice_id=self._voice_id)
         headers = {
             "xi-api-key": self._api_key,
-            "Accept": "audio/pcm",
             "Content-Type": "application/json",
         }
         params = {"output_format": f"pcm_{PCM_SAMPLE_RATE_HZ}"}
         body = {"text": text, "model_id": self._model_id}
         try:
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
-                response = await client.post(endpoint, headers=headers, params=params, json=body)
+            response = await self._client.post(endpoint, headers=headers, params=params, json=body)
         except httpx.HTTPError as e:
             raise TTSError("synthesize", f"http error: {e}") from e
         if response.status_code != 200:

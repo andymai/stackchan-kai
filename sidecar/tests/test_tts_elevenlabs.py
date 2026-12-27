@@ -16,24 +16,19 @@ import pytest
 
 from stackchan_sidecar.tts import ElevenLabsProvider, TTSError
 
+from .conftest import KeepAliveServer
+
 
 class _FakeAsyncClient:
     """Stand-in for `httpx.AsyncClient` used in the provider.
 
     Stores the last call's args + a list of canned responses or
-    exceptions. The provider uses it via `async with` so we need
-    both async context manager and `.post` methods.
+    exceptions.
     """
 
     def __init__(self, response: httpx.Response | Exception, **_kw: Any) -> None:
         self._response = response
         self.last_call: dict[str, Any] | None = None
-
-    async def __aenter__(self) -> _FakeAsyncClient:
-        return self
-
-    async def __aexit__(self, *exc_info: Any) -> None:
-        return None
 
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
         self.last_call = {"url": url, **kwargs}
@@ -102,6 +97,20 @@ async def test_successful_synthesis_returns_raw_pcm(
     assert fake.last_call["headers"]["xi-api-key"] == "sk-test"
     assert fake.last_call["json"]["model_id"] == "eleven_turbo_v2_5"
     assert fake.last_call["json"]["text"] == "hello"
+
+
+@pytest.mark.asyncio
+async def test_replies_share_one_connection(
+    monkeypatch: pytest.MonkeyPatch, keep_alive_server: KeepAliveServer
+) -> None:
+    keep_alive_server.body = b"\x10\x00" * 50
+    monkeypatch.setattr(
+        "stackchan_sidecar.tts.elevenlabs._ENDPOINT_TEMPLATE", keep_alive_server.url + "{voice_id}"
+    )
+    provider = ElevenLabsProvider(api_key="sk-test", voice_id="V1")
+    for _ in range(2):
+        await provider.synthesize("hello")
+    assert keep_alive_server.connections == 1
 
 
 @pytest.mark.asyncio
