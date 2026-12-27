@@ -1,4 +1,7 @@
 //! Each route in the firmware router has a row in `docs/http.md`.
+//!
+//! The test reads files outside of its package, so it lives in a crate
+//! that is not published.
 
 const ROUTER: &str = include_str!("../../stackchan-firmware/src/net/http.rs");
 const REFERENCE: &str = include_str!("../../../docs/http.md");

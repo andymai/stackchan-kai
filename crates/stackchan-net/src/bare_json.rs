@@ -2427,6 +2427,20 @@ mod tests {
     }
 
     #[test]
+    fn rejects_head_trim_out_of_range() {
+        for head in [
+            r#"{"pan_trim_deg":0.0,"tilt_trim_deg":491.0}"#,
+            r#"{"pan_trim_deg":-491.0,"tilt_trim_deg":0.0}"#,
+        ] {
+            let err = parse_settings_json(&with_base(&format!(r#","head":{head}"#))).unwrap_err();
+            assert!(
+                matches!(err, ConfigError::InvalidHeadTrim(_)),
+                "got {err:?}"
+            );
+        }
+    }
+
+    #[test]
     fn missing_head_block_defaults_to_compile_trim() {
         let input = r#"{"wifi":{"ssid":"a","psk":"b","country":"US"},"mdns":{"hostname":"x"},"time":{"tz":"UTC","sntp_servers":["pool.ntp.org"]}}"#;
         let parsed = parse_settings_json(input).unwrap();

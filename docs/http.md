@@ -8,9 +8,8 @@ A LAN-scoped HTTP/1.1 server runs on port 80 once Wi-Fi connects.
 It exposes a small, fixed set of routes for live state, manual
 override, persistent config, and an embedded operator dashboard.
 Write routes (`PUT`, `POST`) are gated on a configurable bearer
-token — empty token (default) leaves the LAN open, matching the
-offline-first stance for Wi-Fi. See [Auth](#auth) for how to enable
-it; [security](#security) covers what's still out of scope.
+token. See [Auth](#auth) for the rule of each route and how to set the
+first token; [security](#security) covers what's still out of scope.
 
 The wire-format implementation is hand-rolled in
 [`crates/stackchan-firmware/src/net/http.rs`](https://github.com/andymai/stackchan-kai/tree/main/crates/stackchan-firmware/src/net/http.rs)
@@ -66,12 +65,8 @@ beats pulling a full HTTP framework into the firmware target.
 | POST   | `/factory-reset` | Delete the config, BLE bonds, last capture, and crash log from SD, then reboot; body `{"confirm":"erase"}`, answers `202` |
 | POST   | `/firmware/update` | Signed OTA image; flashes the idle slot and reboots |
 
-Write routes (`PUT`, all `POST`) and `GET /settings/backup` require
-`Authorization: Bearer <token>` when `auth.token` is configured. All
-other reads are always unauthenticated. `POST /firmware/update`,
-`POST /restart`, and `POST /factory-reset` are stricter: they need a
-token even when `auth.token` is empty, and answer `401` until one is
-configured.
+Some routes need `Authorization: Bearer <token>`. See [Auth](#auth) for
+the rule of each route.
 
 ## Live state
 
@@ -429,8 +424,19 @@ On `PUT /settings`, the server treats either sentinel as **"keep
 current value"** rather than overwriting with the literal
 placeholder — so a `GET → mutate hostname → PUT` round trip
 preserves the secrets. An empty `""` value still means "clear"
-(open AP / auth disabled); only the literal `"***"` triggers the
+(open AP / no token); only the literal `"***"` triggers the
 preserve substitution.
+
+### `GET /settings/backup`
+
+```
+$ curl http://stackchan.local/settings/backup \
+       -H 'Authorization: Bearer s3cret' > backup.json
+```
+
+Same body as `GET /settings`, but with the real `wifi.psk` and tokens,
+so `PUT /settings` can restore it. The route needs a configured
+`auth.token` and answers `401` without it.
 
 ### `PUT /settings`
 
@@ -450,9 +456,13 @@ $ curl -X PUT http://stackchan.local/settings \
 {"reboot_required":true}
 ```
 
-To disable auth on a device that previously had it enabled, send
-`auth.token = ""` (the explicit empty string, not the `***`
-sentinel) and drop the `Authorization` header on the PUT itself.
+The route needs a configured `auth.token` and answers `401` without it.
+See [Auth](#auth) for how to set the first token.
+
+To remove the token, send `auth.token = ""` (the explicit empty string,
+not the `***` sentinel) with the current token in the `Authorization`
+header. After that, `PUT /settings` answers `401` until you set a new
+token on the SD card.
 
 Operators using curl who only want to update one field can echo
 the rest of the body back from `GET /settings` unchanged — the
@@ -552,7 +562,7 @@ build. `just ota-image` refuses to run when it doesn't match the key.
 | 200  | GET responses, dashboard, successful PUT                            |
 | 204  | POST `/emotion` / `/look-at` / `/reset` / `/volume` / `/mute` on success |
 | 400  | Malformed JSON, missing required fields, unknown field, invalid emotion / phrase / locale, `volume.level > 100`, validation failure on PUT `/settings` |
-| 401  | Write route called without a valid bearer token (when auth is enabled) |
+| 401  | Missing or wrong bearer token, or no `auth.token` configured on a route that always needs one (see [Auth](#auth)) |
 | 403  | POST `/firmware/update` signature mismatch                          |
 | 404  | Path not in the matcher                                             |
 | 405  | Method not allowed                                                  |
@@ -560,7 +570,7 @@ build. `just ota-image` refuses to run when it doesn't match the key.
 | 413  | Request body exceeds `MAX_BODY_BYTES` (1024), or the OTA cap on POST `/firmware/update` |
 | 431  | Headers exceed `REQUEST_BUF_BYTES` before `\r\n\r\n` is reached     |
 | 500  | SD write failed during PUT `/settings`; flash write failed during POST `/firmware/update` |
-| 503  | PUT `/settings` with no SD; GET `/settings` before the config snapshot is loaded; POST `/firmware/update` on a build without OTA |
+| 503  | GET `/settings` with no SD or before the config snapshot is loaded; POST `/firmware/update` on a build without OTA |
 
 Error responses have `Content-Type: text/plain` with a single-line
 reason — operators triage from `defmt` boot logs, the HTTP body is
@@ -588,13 +598,19 @@ SD is intentional: the dashboard works on a card-less device.
 
 ## Auth
 
-Write routes (`PUT`, all `POST`) accept an optional bearer token.
-Token is stored in `auth.token` of the persisted config. The HTTP
-handler reads it from an in-memory snapshot on every write request,
-and `PUT /settings` updates that snapshot, so a new token applies to
-the next request. Empty token (default) disables the gate; non-empty
-token requires `Authorization: Bearer <token>` and returns `401` on
-mismatch.
+The token is stored in `auth.token` of the persisted config. The HTTP
+handler reads it from an in-memory snapshot on every gated request, and
+`PUT /settings` updates that snapshot, so a new token applies to the next
+request. The default is an empty token. A request sends the token as
+`Authorization: Bearer <token>`.
+
+| Routes | `auth.token` is set | `auth.token` is empty |
+|--------|---------------------|-----------------------|
+| `PUT /settings`, `GET /settings/backup`, `POST /restart`, `POST /factory-reset`, `POST /firmware/update` | needs the token | answers `401` |
+| All other `POST` routes | needs the token | needs no token |
+| All other `GET` routes | needs no token | needs no token |
+
+A gated route returns `401` for a missing or wrong token.
 
 Compare is constant-time across the byte length so a co-located
 attacker can't leak the token byte by byte through timing — though
@@ -612,20 +628,24 @@ $ curl -X POST http://stackchan.local/emotion \
 HTTP/1.1 204 No Content
 ```
 
-To enable auth on a fresh kit:
+To set the first token:
 
-```
-$ curl -X PUT http://stackchan.local/settings \
-       -H 'Content-Type: application/json' \
-       -d '{"wifi":{...},"mdns":{...},"time":{...},
-            "auth":{"token":"s3cret"}}'
-```
+1. Turn off the robot and put the SD card in a computer.
+2. Set the token in `STACKCHAN.RON`:
 
-The dashboard at `GET /` reads the configured token from
-`localStorage` and prompts the operator on its first `401`. The
-typed value is persisted to the device on `PUT /settings` *and* to
-`localStorage`, so a freshly configured browser keeps writing
-without re-prompting.
+   ```ron
+   auth: ( token: "s3cret" ),
+   ```
+
+3. Put the card back and turn on the robot.
+
+After that, `PUT /settings` can change the token. Wi-Fi setup over
+Bluetooth needs no HTTP token, and it does not set one.
+
+The dashboard at `GET /` keeps the token in `localStorage` and asks for
+it on a `401`. If the robot has no token, the dashboard shows how to set
+the first one. When you save a new token in the Settings form, the
+dashboard also puts it in `localStorage`, so it does not ask again.
 
 ## Security
 
@@ -633,7 +653,7 @@ What's covered:
 
 - LAN scope (port 80 binds to `0.0.0.0`; reachable inside the
   network the device joined).
-- Bearer-token gate on writes.
+- Bearer-token gate on writes and on `GET /settings/backup`.
 - PSK and auth-token redaction on `GET /settings`.
 - Atomic SD writeback for `PUT /settings`.
 
