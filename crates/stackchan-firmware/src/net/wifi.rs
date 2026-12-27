@@ -27,8 +27,8 @@ use esp_radio::wifi::{ClientConfig, ModeConfig, WifiController, WifiEvent};
 
 /// Number of independent receivers the [`WIFI_LINK_WATCH`] supports.
 ///
-/// Active consumers today: SNTP, mDNS, `agent_sidecar`,
-/// `audio_debug`, `BluFi` GATT — five. The pool carries three slots
+/// Active consumers today: SNTP, `agent_sidecar`, `audio_debug`,
+/// `voicevox`, `BluFi` GATT — five. The pool carries three slots
 /// of headroom so the next consumer wired in doesn't silently fall
 /// through the `WIFI_LINK_WATCH.receiver()` `None` branch and
 /// disable itself with no diagnostic. Each slot is one generation
@@ -36,8 +36,9 @@ use esp_radio::wifi::{ClientConfig, ModeConfig, WifiController, WifiEvent};
 /// behaviour. Bump again if the active count ever crosses eight.
 pub const WIFI_LINK_WATCH_RECEIVERS: usize = 8;
 
-/// Public link-state watch — downstream tasks (SNTP, mDNS, …) take a
-/// receiver each and loop on `.changed()` to gate their own work.
+/// Public link-state watch — downstream tasks (SNTP, `voicevox`, …)
+/// take a receiver each and loop on `.changed()` to gate their own
+/// work.
 ///
 /// Was a `Signal<…, WifiLinkState>` until 2026-05; embassy's `Signal`
 /// stores only one waker, so two tasks awaiting the same `Signal`

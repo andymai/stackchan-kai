@@ -2,11 +2,10 @@
 //! advertising for `_stackchan._tcp.local.`.
 //!
 //! Joins the IPv4 mDNS multicast group `224.0.0.251:5353` and emits an
-//! unsolicited announcement on every `WIFI_LINK_WATCH::Connected`
-//! transition so phones / laptops / Bonjour browsers pick up the
-//! device without an explicit query. Inbound A queries for
-//! `<hostname>.local` and PTR queries for the service type are
-//! answered on demand.
+//! unsolicited announcement for each IPv4 lease so phones / laptops /
+//! Bonjour browsers pick up the device without an explicit query.
+//! Inbound A queries for `<hostname>.local` and PTR queries for the
+//! service type are answered on demand.
 //!
 //! ## Records advertised
 //!
@@ -37,17 +36,17 @@ use alloc::string::String;
 
 use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
-use embassy_net::udp::{PacketMetadata, UdpSocket};
+use embassy_net::udp::{PacketMetadata, RecvError, UdpSocket};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant as EmbassyInstant, Timer};
 use stackchan_core::Pose;
 use stackchan_net::mdns_pose::{
-    POSE_PUBLISH_MIN_INTERVAL_MS, PoseAnnouncer, format_pose_kv, parse_response_pose,
+    POSE_PUBLISH_MIN_INTERVAL_MS, PoseAnnouncer, QueryKind, classify_query, format_pose_kv,
+    parse_response_pose,
 };
 
 use super::snapshot;
-use super::wifi::{WIFI_LINK_WATCH, WifiLinkState};
 
 /// Latest-wins pose lifted from a leader's mDNS TXT record.
 ///
@@ -95,8 +94,8 @@ const ADVERTISED_HTTP_PORT: u16 = 80;
 const SERVICE_LABELS: [&[u8]; 3] = [b"_stackchan", b"_tcp", b"local"];
 
 /// Embassy task — owns one UDP socket on the mDNS multicast group.
-/// Rebinds on each `Connected` transition so a Wi-Fi reconnect
-/// doesn't strand the listener on a stale lease.
+/// Rebinds for each IPv4 lease, so a Wi-Fi reconnect or a new address
+/// doesn't strand the listener on a stale one.
 #[embassy_executor::task]
 pub async fn mdns_task(stack: Stack<'static>, hostname: String, leader_hostname: String) -> ! {
     if hostname.is_empty() {
@@ -104,56 +103,30 @@ pub async fn mdns_task(stack: Stack<'static>, hostname: String, leader_hostname:
         park_forever().await;
     }
 
-    // Acquire the receiver before any await; `Watch::receiver()`
-    // initialises the receiver's generation counter to the watch's
-    // *current* generation, so a publish that lands between task
-    // spawn and this line would be invisible to a subsequent
-    // `.changed().await`. The first read uses `.get()` instead,
-    // which returns the stored value (or waits for the first
-    // publish) regardless of when this receiver was created.
-    let Some(mut link) = WIFI_LINK_WATCH.receiver() else {
-        defmt::error!("mdns: WIFI_LINK_WATCH receiver slot exhausted; parking");
-        park_forever().await;
-    };
-
     let mut rx_meta = [PacketMetadata::EMPTY; 4];
     let mut rx_buf = [0u8; MAX_DNS_BYTES];
     let mut tx_meta = [PacketMetadata::EMPTY; 4];
     let mut tx_buf = [0u8; MAX_DNS_BYTES];
 
-    let mut state = link.get().await;
     loop {
-        if !matches!(state, WifiLinkState::Connected) {
-            state = link.changed().await;
+        stack.wait_config_up().await;
+        let Some(our_ip) = lease_address(stack) else {
             continue;
-        }
+        };
 
         let mut socket =
             UdpSocket::new(stack, &mut rx_meta, &mut rx_buf, &mut tx_meta, &mut tx_buf);
         if let Err(e) = socket.bind(MDNS_PORT) {
-            defmt::warn!("mdns: bind failed ({:?})", e);
+            defmt::warn!("mdns: bind failed ({:?}); will retry", e);
             Timer::after(Duration::from_secs(5)).await;
-            state = link.changed().await;
             continue;
         }
         if let Err(e) = stack.join_multicast_group(MDNS_MULTICAST) {
-            defmt::warn!("mdns: multicast join failed ({:?}); responder idle", e);
+            defmt::warn!("mdns: multicast join failed ({:?}); will retry", e);
             socket.close();
-            // Without multicast we can't respond to queries; fall
-            // back to waiting for the next link transition rather
-            // than busy-looping.
             Timer::after(Duration::from_secs(60)).await;
-            state = link.changed().await;
             continue;
         }
-
-        let Some(our_ip) = stack.config_v4().map(|c| c.address.address()) else {
-            defmt::warn!("mdns: no IPv4 lease yet; will retry");
-            socket.close();
-            Timer::after(Duration::from_secs(2)).await;
-            state = link.changed().await;
-            continue;
-        };
 
         defmt::info!(
             "mdns: announcing {=str}.local at {=u8}.{=u8}.{=u8}.{=u8} (service _stackchan._tcp port {=u16})",
@@ -171,21 +144,26 @@ pub async fn mdns_task(stack: Stack<'static>, hostname: String, leader_hostname:
         let mut announcer = PoseAnnouncer::new();
         announcer.record_publish(initial_pose, EmbassyInstant::now().as_millis());
 
-        // Serve queries + periodic pose updates until the link drops
-        // or anything errors out.
-        serve_loop(&socket, &hostname, &leader_hostname, our_ip, &mut announcer).await;
+        serve_loop(
+            stack,
+            &socket,
+            &hostname,
+            &leader_hostname,
+            our_ip,
+            &mut announcer,
+        )
+        .await;
 
-        // Best-effort multicast-group leave: serve_loop returned
-        // because the link dropped or the socket errored, so the
-        // group membership is moot. A failure here just means the
-        // stack will reject the next join with `AlreadyExists` until
-        // the link transition forces a teardown.
+        // Best effort: the next iteration joins the group again, and
+        // the stack accepts a join for a group that it is still in.
         let _ = stack.leave_multicast_group(MDNS_MULTICAST);
         socket.close();
-        // serve_loop returned (link dropped or socket failure) —
-        // wait for the next state transition before re-binding.
-        state = link.changed().await;
     }
+}
+
+/// IPv4 address of the current lease, or `None` without one.
+fn lease_address(stack: Stack<'static>) -> Option<embassy_net::Ipv4Address> {
+    stack.config_v4().map(|c| c.address.address())
 }
 
 /// Read the current commanded head pose from the avatar snapshot.
@@ -207,7 +185,10 @@ async fn park_forever() -> ! {
 /// guarantees the periodic publisher fires even when no query is
 /// inbound, while still answering queries with sub-millisecond
 /// latency between timer ticks.
+///
+/// Returns when the stack no longer holds `our_ip`.
 async fn serve_loop(
+    stack: Stack<'static>,
     socket: &UdpSocket<'_>,
     hostname: &str,
     leader_hostname: &str,
@@ -215,7 +196,7 @@ async fn serve_loop(
     announcer: &mut PoseAnnouncer,
 ) {
     let mut buf = [0u8; MAX_DNS_BYTES];
-    loop {
+    while lease_address(stack) == Some(our_ip) {
         let race = select(
             socket.recv_from(&mut buf),
             Timer::after(Duration::from_millis(POSE_PUBLISH_MIN_INTERVAL_MS)),
@@ -270,9 +251,8 @@ async fn serve_loop(
                     announcer.record_publish(pose, EmbassyInstant::now().as_millis());
                 }
             }
-            Either::First(Err(e)) => {
-                defmt::warn!("mdns: recv error ({:?})", e);
-                return;
+            Either::First(Err(RecvError::Truncated)) => {
+                defmt::warn!("mdns: dropped a packet over {=usize} bytes", MAX_DNS_BYTES);
             }
             Either::Second(()) => {
                 let pose = current_pose();
@@ -308,94 +288,6 @@ async fn send_announcement(
     if let Err(e) = socket.send_to(&resp[..len], target).await {
         defmt::warn!("mdns: announce send failed ({:?})", e);
     }
-}
-
-/// Query classification — what (if anything) the inbound message is
-/// asking about. Used to skip messages aimed at other hosts without
-/// allocating a response buffer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum QueryKind {
-    /// Not for us, or malformed.
-    None,
-    /// `A`-record query for `<hostname>.local`.
-    HostA,
-    /// `PTR` query for `_stackchan._tcp.local`.
-    ServicePtr,
-}
-
-/// Classify the first question in `msg`. Tolerant: ignores any
-/// further questions and any malformed bits past the first
-/// answer-eligible question. Returns the most specific match —
-/// `HostA` and `ServicePtr` are mutually exclusive given different
-/// QNAMEs and QTYPEs.
-fn classify_query(msg: &[u8], hostname: &str) -> QueryKind {
-    if msg.len() < 12 {
-        return QueryKind::None;
-    }
-    let qdcount = u16::from_be_bytes([msg[4], msg[5]]);
-    if qdcount == 0 {
-        return QueryKind::None;
-    }
-    let Some((qname, after_name)) = read_qname(msg, 12) else {
-        return QueryKind::None;
-    };
-    if after_name + 4 > msg.len() {
-        return QueryKind::None;
-    }
-    let qtype = u16::from_be_bytes([msg[after_name], msg[after_name + 1]]);
-
-    // `A` (1) or `ANY` (255) query for our hostname. Avahi resolvers
-    // sometimes follow an SRV resolution with an `ANY` for the host
-    // name; treating `ANY` as host-A here keeps `avahi-browse -r`
-    // resolves from timing out.
-    if (qtype == 1 || qtype == 255) && matches_local_hostname(&qname, hostname) {
-        return QueryKind::HostA;
-    }
-    // `PTR` query for our service type. `ANY` is also a valid mDNS
-    // query type; treat it as service-type if the name matches.
-    if (qtype == 12 || qtype == 255) && qname.eq_ignore_ascii_case("_stackchan._tcp.local") {
-        return QueryKind::ServicePtr;
-    }
-    QueryKind::None
-}
-
-/// Walk DNS labels starting at `off`, returning the joined dotted
-/// name and the offset just past the final root-label byte. Bails
-/// on compression pointers — mDNS queries rarely use them and we
-/// don't need to handle them for hostname-only matching.
-fn read_qname(msg: &[u8], mut off: usize) -> Option<(heapless::String<128>, usize)> {
-    let mut out: heapless::String<128> = heapless::String::new();
-    loop {
-        if off >= msg.len() {
-            return None;
-        }
-        let len = msg[off] as usize;
-        if len == 0 {
-            return Some((out, off + 1));
-        }
-        if len & 0xC0 != 0 {
-            // Compression pointer; bail.
-            return None;
-        }
-        if off + 1 + len > msg.len() {
-            return None;
-        }
-        if !out.is_empty() {
-            out.push('.').ok()?;
-        }
-        for &b in &msg[off + 1..off + 1 + len] {
-            out.push(b as char).ok()?;
-        }
-        off += 1 + len;
-    }
-}
-
-/// Case-insensitive match of `qname` against `<hostname>.local`.
-fn matches_local_hostname(qname: &str, hostname: &str) -> bool {
-    let mut parts = qname.splitn(2, '.');
-    let host = parts.next().unwrap_or("");
-    let tld = parts.next().unwrap_or("");
-    host.eq_ignore_ascii_case(hostname) && tld.eq_ignore_ascii_case("local")
 }
 
 /// Encode a full mDNS announcement (PTR + SRV + TXT + A) into `out`.
@@ -639,74 +531,6 @@ fn write_txt_string(out: &mut [u8; MAX_DNS_BYTES], off: usize, s: &[u8]) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn matches_local_hostname_is_case_insensitive() {
-        assert!(matches_local_hostname("stackchan.local", "stackchan"));
-        assert!(matches_local_hostname("StackChan.LOCAL", "stackchan"));
-        assert!(!matches_local_hostname("stackchan.com", "stackchan"));
-        assert!(!matches_local_hostname("not-us.local", "stackchan"));
-    }
-
-    /// Build a minimal DNS query asking for QNAME of QTYPE.
-    fn build_query(qname_labels: &[&[u8]], qtype: u16) -> alloc::vec::Vec<u8> {
-        let mut v: alloc::vec::Vec<u8> = alloc::vec::Vec::new();
-        // Header: id=0, flags=0, qdcount=1, others=0.
-        v.extend_from_slice(&0u16.to_be_bytes());
-        v.extend_from_slice(&0u16.to_be_bytes());
-        v.extend_from_slice(&1u16.to_be_bytes());
-        v.extend_from_slice(&0u16.to_be_bytes());
-        v.extend_from_slice(&0u16.to_be_bytes());
-        v.extend_from_slice(&0u16.to_be_bytes());
-        for l in qname_labels {
-            v.push(u8::try_from(l.len()).unwrap());
-            v.extend_from_slice(l);
-        }
-        v.push(0);
-        v.extend_from_slice(&qtype.to_be_bytes());
-        v.extend_from_slice(&1u16.to_be_bytes()); // CLASS=IN
-        v
-    }
-
-    #[test]
-    fn classify_query_recognises_host_a() {
-        let q = build_query(&[b"stackchan", b"local"], 1);
-        assert_eq!(classify_query(&q, "stackchan"), QueryKind::HostA);
-    }
-
-    #[test]
-    fn classify_query_recognises_service_ptr() {
-        let q = build_query(&[b"_stackchan", b"_tcp", b"local"], 12);
-        assert_eq!(classify_query(&q, "stackchan"), QueryKind::ServicePtr);
-    }
-
-    #[test]
-    fn classify_query_treats_any_as_service_when_name_matches() {
-        let q = build_query(&[b"_stackchan", b"_tcp", b"local"], 255);
-        assert_eq!(classify_query(&q, "stackchan"), QueryKind::ServicePtr);
-    }
-
-    #[test]
-    fn classify_query_treats_any_for_hostname_as_host_a() {
-        // Avahi's `-r` resolve sends ANY for the host name as a
-        // follow-up after SRV resolution; without this match we'd
-        // time out the resolve flow.
-        let q = build_query(&[b"stackchan", b"local"], 255);
-        assert_eq!(classify_query(&q, "stackchan"), QueryKind::HostA);
-    }
-
-    #[test]
-    fn classify_query_rejects_other_hosts() {
-        let q = build_query(&[b"someone-else", b"local"], 1);
-        assert_eq!(classify_query(&q, "stackchan"), QueryKind::None);
-    }
-
-    #[test]
-    fn classify_query_rejects_unknown_qtype_for_host() {
-        // AAAA query for our host — we don't serve IPv6.
-        let q = build_query(&[b"stackchan", b"local"], 28);
-        assert_eq!(classify_query(&q, "stackchan"), QueryKind::None);
-    }
 
     #[test]
     fn build_announcement_round_trip() {
