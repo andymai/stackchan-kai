@@ -1,0 +1,27 @@
+tools/kws-trainer/README.md
+  s_16e4c3aefa66e5::t_0adefe149dc93e 81-83
+tools/kws-trainer/src/kws_trainer/cli/eval.py
+  s_16e4c3aefa66e5::t_0ee4449465d7ca 116-118
+tools/kws-trainer/src/kws_trainer/dataset.py
+  s_16e4c3aefa66e5::t_d9cdf2b8cfb103 167-168,218-219,245-252,301-303
+tools/kws-trainer/tests/test_dataset.py
+  s_16e4c3aefa66e5::t_f9d27b557a0518 187-200,245-270
+tools/kws-trainer/tests/test_eval_cli.py
+  s_16e4c3aefa66e5::t_33690bba463c89 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f7ff41ab37a52ac521cc114143618582a9e8864f",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
