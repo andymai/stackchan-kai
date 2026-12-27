@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import logging
 import random
+import tempfile
 import wave
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
@@ -298,9 +299,10 @@ def write_manifest(
         },
         "summary": summarize_splits(splits),
     }
-    tmp_path = output_path.with_name(output_path.name + ".tmp")
-    tmp_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    tmp_path.replace(output_path)
+    with tempfile.TemporaryDirectory(dir=output_path.parent, prefix=".manifest-") as tmp:
+        tmp_path = Path(tmp) / output_path.name
+        tmp_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        tmp_path.replace(output_path)
     _LOG.info(
         "wrote manifest %s (train=%d val=%d test=%d)",
         output_path,

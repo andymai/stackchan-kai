@@ -258,6 +258,7 @@ def test_write_manifest_keeps_the_old_manifest_when_a_write_fails(
     with pytest.raises(OSError, match="disk full"):
         write_manifest(splits, manifest_path, base=tmp_path, split_seed=42)
     assert manifest_path.read_text() == "old"
+    assert list(tmp_path.iterdir()) == [manifest_path]
 
 
 def test_scan_rejects_zero_byte_wav(tmp_path: Path) -> None:
