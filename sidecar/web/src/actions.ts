@@ -18,7 +18,8 @@ async function firmwareCmd(name: string, body: unknown): Promise<void> {
     );
   }
   if (!r.ok) {
-    throw new Error(`firmware-cmd ${name} failed: ${r.status} ${r.statusText}`);
+    const reason = (await r.text().catch(() => "")) || r.statusText;
+    throw new Error(`firmware-cmd ${name} failed: ${r.status} ${reason}`);
   }
 }
 
