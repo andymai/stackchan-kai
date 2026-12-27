@@ -1,8 +1,8 @@
 """Companion endpoints: a static 3D mirror app + relays to the firmware.
 
 Mounted under `/companion/` (the bundled webapp). Three relay routes give
-the companion everything it needs while keeping the browser bound to
-localhost:
+the companion everything it needs, so the browser only talks to the
+sidecar:
 
 - `GET /v1/state-proxy` — SSE relay of the firmware's `/state/stream`.
 - `GET /v1/session-status` — SSE stream of the voice agent's state
@@ -10,6 +10,11 @@ localhost:
 - `POST /v1/firmware-cmd/{listen,emotion}` — allow-listed proxies that
   inject the firmware bearer (held by the sidecar, not the browser)
   before forwarding.
+
+Only the static bundle is open. The other routes need the sidecar bearer
+token or the session cookie, because `EventSource` cannot send an
+`Authorization` header. `POST /v1/companion/session` exchanges the token
+for the cookie.
 """
 
 from __future__ import annotations
@@ -17,15 +22,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .auth import make_verifier
 from .config import Settings
 from .session_status import SessionStatus, Snapshot, snapshot_to_dict
 
@@ -42,6 +49,10 @@ _FIRMWARE_CMD_PATHS: dict[str, str] = {
     "emotion": "/emotion",
 }
 
+_SESSION_COOKIE = "stackchan_companion"
+_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+_FAILED_LOGIN_DELAY_SECONDS = 1.0
+
 
 def _resolve_static_dir() -> Path | None:
     # sidecar/src/stackchan_sidecar/companion.py -> sidecar/web/dist
@@ -50,6 +61,14 @@ def _resolve_static_dir() -> Path | None:
     if candidate.is_dir() and (candidate / "index.html").is_file():
         return candidate
     return None
+
+
+def _require_same_origin(request: Request) -> None:
+    # SameSite does not separate two ports of one host, so compare the
+    # origin too. Clients that are not browsers send no Origin.
+    origin = request.headers.get("origin")
+    if origin is not None and origin.partition("://")[2] != request.headers.get("host"):
+        raise HTTPException(status_code=403, detail="cross-origin request refused")
 
 
 def register_companion(app: FastAPI, settings: Settings) -> None:
@@ -64,7 +83,38 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
         _LOG.info("companion disabled via SIDECAR_COMPANION_ENABLED=false")
         return
 
-    router = APIRouter()
+    verify_bearer = make_verifier(settings.bearer_token)
+    session = secrets.token_urlsafe(32)
+
+    def require_session(request: Request, authorization: str = Header(default="")) -> None:
+        cookie = request.cookies.get(_SESSION_COOKIE, "")
+        if not secrets.compare_digest(cookie.encode(), session.encode()):
+            verify_bearer(request, authorization)
+
+    login_router = APIRouter(dependencies=[Depends(_require_same_origin)])
+    router = APIRouter(dependencies=[Depends(_require_same_origin), Depends(require_session)])
+
+    @login_router.post("/v1/companion/session")
+    async def log_in(request: Request, authorization: str = Header(default="")) -> Response:
+        try:
+            verify_bearer(request, authorization)
+        except HTTPException:
+            await asyncio.sleep(_FAILED_LOGIN_DELAY_SECONDS)
+            raise
+        response = Response(status_code=204)
+        response.set_cookie(
+            _SESSION_COOKIE,
+            session,
+            max_age=_SESSION_MAX_AGE_SECONDS,
+            httponly=True,
+            samesite="strict",
+            secure=request.url.scheme == "https",
+        )
+        return response
+
+    @router.get("/v1/companion/session")
+    async def check_session() -> Response:
+        return Response(status_code=204)
 
     @router.get("/v1/state-proxy")
     async def state_proxy(request: Request) -> StreamingResponse:
@@ -178,6 +228,7 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
     async def companion_healthz() -> dict[str, object]:
         return {"status": "ok", "firmware_url": settings.firmware_url}
 
+    app.include_router(login_router)
     app.include_router(router)
 
     static_dir = _resolve_static_dir()

@@ -70,6 +70,30 @@
         </button>
         <div id="chips" class="chips" role="toolbar" aria-label="Emotion presets"></div>
       </div>
+
+      <dialog id="login" class="login" aria-labelledby="login-title">
+        <form id="login-form" class="login-form">
+          <h1 id="login-title" class="login-title">Sidecar token</h1>
+          <p id="login-help" class="login-help">
+            Enter the value of SIDECAR_BEARER_TOKEN. This browser asks again when
+            the sidecar restarts.
+          </p>
+          <input
+            id="login-token"
+            class="login-token"
+            type="password"
+            autocomplete="current-password"
+            aria-labelledby="login-title"
+            aria-describedby="login-help login-error"
+            pattern="\s*[!-~]+\s*"
+            title="A token has only ASCII letters, digits, and symbols, with no spaces."
+            required
+            autofocus
+          />
+          <p id="login-error" class="login-error" role="alert"></p>
+          <button id="login-submit" class="ptt" type="submit">CONNECT</button>
+        </form>
+      </dialog>
     </div>
     <script type="module" src="./src/main.ts"></script>
   </body>

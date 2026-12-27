@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import typing
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from stackchan_sidecar.companion import register_companion
@@ -13,6 +15,8 @@ from stackchan_sidecar.config import Settings
 from stackchan_sidecar.session_status import SessionStatus
 
 from .conftest import TEST_TOKEN
+
+_BEARER = {"Authorization": f"Bearer {TEST_TOKEN}"}
 
 
 def _settings(**overrides: object) -> Settings:
@@ -39,6 +43,7 @@ def test_register_companion_registers_routes_when_enabled() -> None:
     assert "/v1/state-proxy" in paths
     assert "/v1/session-status" in paths
     assert "/v1/firmware-cmd/{name}" in paths
+    assert "/v1/companion/session" in paths
     assert "/companion/healthz" in paths
 
 
@@ -46,49 +51,253 @@ def test_companion_healthz_returns_firmware_url() -> None:
     app = FastAPI()
     register_companion(app, _settings(STACKCHAN_FIRMWARE_URL="http://example.local"))
     with TestClient(app) as c:
-        r = c.get("/companion/healthz")
+        r = c.get("/companion/healthz", headers=_BEARER)
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok"
     assert body["firmware_url"] == "http://example.local"
 
 
-def test_state_proxy_relays_upstream_error_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
-    # If the firmware refuses, the sidecar must surface a parseable SSE error
-    # frame rather than tearing down the operator's connection silently.
-    class FakeResp:
-        status_code = 503
+def _fake_firmware(
+    monkeypatch: pytest.MonkeyPatch, *, stream_status: int = 200, stream_body: bytes = b""
+) -> list[dict[str, object]]:
+    posts: list[dict[str, object]] = []
+
+    class FakeStreamResp:
+        status_code = stream_status
 
         async def aread(self) -> bytes:
-            return b"upstream offline"
+            return stream_body
 
-        async def aiter_raw(self) -> AsyncIterator[bytes]:  # pragma: no cover
-            if False:
-                yield b""
+        async def aiter_raw(self) -> AsyncIterator[bytes]:
+            yield stream_body
 
     class FakeStream:
-        async def __aenter__(self) -> FakeResp:
-            return FakeResp()
+        async def __aenter__(self) -> FakeStreamResp:
+            return FakeStreamResp()
 
         async def __aexit__(self, *_: object) -> None:
             return None
+
+    class FakePostResp:
+        status_code = 200
+        text = '{"ok":true}'
+        headers: typing.ClassVar[dict[str, str]] = {"content-type": "application/json"}
+
+        def json(self) -> dict[str, object]:
+            return {"ok": True}
 
     class FakeClient:
         def __init__(self, *_: object, **__: object) -> None:
             pass
 
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
         def stream(self, *_: object, **__: object) -> FakeStream:
             return FakeStream()
+
+        async def post(self, url: str, json: object, headers: dict[str, str]) -> FakePostResp:
+            posts.append({"url": url, "json": json, "headers": headers})
+            return FakePostResp()
 
         async def aclose(self) -> None:
             return None
 
     monkeypatch.setattr("stackchan_sidecar.companion.httpx.AsyncClient", FakeClient)
+    return posts
 
+
+@pytest.fixture
+def companion(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setattr("stackchan_sidecar.companion._FAILED_LOGIN_DELAY_SECONDS", 0.0)
+    app = FastAPI()
+    register_companion(app, _settings(STACKCHAN_FIRMWARE_TOKEN="fw-secret"))
+    with TestClient(app) as c:
+        yield c
+
+
+def _login(c: TestClient, token: str = TEST_TOKEN, **headers: str) -> httpx.Response:
+    r: httpx.Response = c.post(
+        "/v1/companion/session", headers={"Authorization": f"Bearer {token}", **headers}
+    )
+    return r
+
+
+def _signed_in_routes() -> list[tuple[str, str]]:
+    empty = FastAPI()
+    app = FastAPI()
+    register_companion(app, _settings())
+    builtin = {r.path for r in empty.routes}  # type: ignore[attr-defined]
+    routes = [
+        (method, route.path.replace("{name}", "listen"))
+        for route in app.routes
+        if isinstance(route, APIRoute) and route.path not in builtin
+        for method in sorted(route.methods)
+    ]
+    return [r for r in routes if r != ("POST", "/v1/companion/session")]
+
+
+_COMPANION_ROUTES = _signed_in_routes()
+
+
+def test_signed_in_routes_are_all_companion_routes() -> None:
+    assert _COMPANION_ROUTES == [
+        ("GET", "/v1/companion/session"),
+        ("GET", "/v1/state-proxy"),
+        ("GET", "/v1/session-status"),
+        ("POST", "/v1/firmware-cmd/listen"),
+        ("GET", "/companion/healthz"),
+    ]
+
+
+@pytest.mark.parametrize(("method", "path"), _COMPANION_ROUTES)
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": "Bearer wrong"},
+        {"Authorization": b"Bearer t\xf6ken"},
+        {"Cookie": "stackchan_companion=wrong"},
+        {"Cookie": "stackchan_companion="},
+        {"Cookie": f"stackchan_companion={TEST_TOKEN}"},
+    ],
+)
+def test_companion_route_needs_token_or_session(
+    companion: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+    headers: dict[str, str | bytes],
+) -> None:
+    posts = _fake_firmware(monkeypatch)
+    r = companion.request(
+        method, path, json={} if method == "POST" else None, headers=_encoded(headers)
+    )
+    assert r.status_code == 401
+    assert posts == []
+
+
+def _encoded(headers: dict[str, str | bytes]) -> dict[bytes, bytes]:
+    return {k.encode(): v if isinstance(v, bytes) else v.encode() for k, v in headers.items()}
+
+
+def test_login_sets_random_strict_cookie() -> None:
+    values = []
+    for _ in range(2):
+        app = FastAPI()
+        register_companion(app, _settings())
+        with TestClient(app) as c:
+            r = _login(c)
+        assert r.status_code == 204
+        set_cookie = r.headers["set-cookie"]
+        assert "HttpOnly" in set_cookie
+        assert "SameSite=strict" in set_cookie
+        assert "Secure" not in set_cookie
+        assert TEST_TOKEN not in set_cookie
+        values.append(r.cookies["stackchan_companion"])
+    assert values[0] != values[1]
+    assert min(len(v) for v in values) >= 32
+
+
+def test_login_over_https_sets_secure_cookie() -> None:
+    app = FastAPI()
+    register_companion(app, _settings())
+    with TestClient(app, base_url="https://testserver") as c:
+        r = _login(c)
+    assert "Secure" in r.headers["set-cookie"]
+
+
+def test_login_with_wrong_token_waits_and_sets_no_cookie(
+    companion: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr("stackchan_sidecar.companion._FAILED_LOGIN_DELAY_SECONDS", 1.0)
+    monkeypatch.setattr("stackchan_sidecar.companion.asyncio.sleep", fake_sleep)
+    r = _login(companion, token="wrong")
+    assert r.status_code == 401
+    assert "set-cookie" not in r.headers
+    assert waits == [1.0]
+    assert companion.get("/v1/companion/session").status_code == 401
+
+
+def test_session_cookie_opens_event_stream(
+    companion: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_firmware(monkeypatch, stream_body=b'data: {"emotion":"happy"}\n\n')
+    _login(companion)
+    assert companion.get("/v1/companion/session").status_code == 204
+    r = companion.get("/v1/state-proxy")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/event-stream")
+    assert r.content == b'data: {"emotion":"happy"}\n\n'
+
+
+def test_session_cookie_sends_command_from_the_same_origin(
+    companion: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    posts = _fake_firmware(monkeypatch)
+    _login(companion, Origin="http://testserver")
+    r = companion.post(
+        "/v1/firmware-cmd/listen",
+        json={"duration_ms": 4000},
+        headers={"Origin": "http://testserver"},
+    )
+    assert r.status_code == 200
+    assert [p["url"] for p in posts] == ["http://stackchan.local/listen"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [*_COMPANION_ROUTES, ("POST", "/v1/companion/session")]
+)
+@pytest.mark.parametrize("origin", ["http://other.example", "http://testserver:3000", "null"])
+def test_request_with_other_origin_gets_403(
+    companion: TestClient, monkeypatch: pytest.MonkeyPatch, method: str, path: str, origin: str
+) -> None:
+    posts = _fake_firmware(monkeypatch)
+    _login(companion)
+    r = companion.request(
+        method,
+        path,
+        json={} if method == "POST" else None,
+        headers={**_BEARER, "Origin": origin},
+    )
+    assert r.status_code == 403
+    assert posts == []
+
+
+@pytest.mark.parametrize(("method", "path"), _COMPANION_ROUTES)
+def test_session_belongs_to_the_host_name_of_the_sign_in(
+    companion: TestClient, monkeypatch: pytest.MonkeyPatch, method: str, path: str
+) -> None:
+    posts = _fake_firmware(monkeypatch)
+    _login(companion)
+    r = companion.request(
+        method,
+        f"http://other.example:8080{path}",
+        json={} if method == "POST" else None,
+        headers={"Origin": "http://other.example:8080"},
+    )
+    assert r.request.headers["host"] == "other.example:8080"
+    assert r.status_code == 401
+    assert posts == []
+
+
+def test_state_proxy_relays_upstream_error_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
+    # If the firmware refuses, the sidecar must surface a parseable SSE error
+    # frame rather than tearing down the operator's connection silently.
+    _fake_firmware(monkeypatch, stream_status=503, stream_body=b"upstream offline")
     app = FastAPI()
     register_companion(app, _settings())
     with TestClient(app) as c:
-        r = c.get("/v1/state-proxy")
+        r = c.get("/v1/state-proxy", headers=_BEARER)
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/event-stream")
     assert b"event: error" in r.content
@@ -142,7 +351,7 @@ def test_session_status_sse_route_resolves_against_app_state() -> None:
     app = FastAPI()
     register_companion(app, _settings())
     with TestClient(app) as c:
-        r = c.get("/v1/session-status")
+        r = c.get("/v1/session-status", headers=_BEARER)
     # No app.state.session_status configured → 503, no hang.
     assert r.status_code == 503
 
@@ -156,39 +365,12 @@ def test_firmware_cmd_unknown_name_404s() -> None:
     status = SessionStatus()
     app = _app_with_status(status)
     with TestClient(app) as c:
-        r = c.post("/v1/firmware-cmd/unknown", json={})
+        r = c.post("/v1/firmware-cmd/unknown", json={}, headers=_BEARER)
     assert r.status_code == 404
 
 
 def test_firmware_cmd_forwards_body_and_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: dict[str, object] = {}
-
-    class FakeResp:
-        status_code = 200
-        text = '{"ok":true}'
-        headers: typing.ClassVar[dict[str, str]] = {"content-type": "application/json"}
-
-        def json(self) -> dict[str, object]:
-            return {"ok": True}
-
-    class FakeClient:
-        def __init__(self, *_: object, **__: object) -> None:
-            pass
-
-        async def __aenter__(self) -> FakeClient:
-            return self
-
-        async def __aexit__(self, *_: object) -> None:
-            return None
-
-        async def post(self, url: str, json: object, headers: dict[str, str]) -> FakeResp:
-            captured["url"] = url
-            captured["json"] = json
-            captured["headers"] = headers
-            return FakeResp()
-
-    monkeypatch.setattr("stackchan_sidecar.companion.httpx.AsyncClient", FakeClient)
-
+    posts = _fake_firmware(monkeypatch)
     status = SessionStatus()
     app = _app_with_status(
         status,
@@ -199,17 +381,23 @@ def test_firmware_cmd_forwards_body_and_bearer(monkeypatch: pytest.MonkeyPatch) 
         r = c.post(
             "/v1/firmware-cmd/emotion",
             json={"emotion": "happy", "hold_ms": 30000},
+            headers=_BEARER,
         )
     assert r.status_code == 200
     assert r.json() == {"ok": True}
-    assert captured["url"] == "http://stackchan.example/emotion"
-    assert captured["json"] == {"emotion": "happy", "hold_ms": 30000}
-    assert captured["headers"]["Authorization"] == "Bearer fw-secret"  # type: ignore[index]
+    assert posts == [
+        {
+            "url": "http://stackchan.example/emotion",
+            "json": {"emotion": "happy", "hold_ms": 30000},
+            "headers": {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer fw-secret",
+            },
+        }
+    ]
 
 
 def test_firmware_cmd_502_when_firmware_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
-    import httpx
-
     class FakeClient:
         def __init__(self, *_: object, **__: object) -> None:
             pass
@@ -228,5 +416,5 @@ def test_firmware_cmd_502_when_firmware_unreachable(monkeypatch: pytest.MonkeyPa
     status = SessionStatus()
     app = _app_with_status(status)
     with TestClient(app) as c:
-        r = c.post("/v1/firmware-cmd/listen", json={"duration_ms": 4000})
+        r = c.post("/v1/firmware-cmd/listen", json={"duration_ms": 4000}, headers=_BEARER)
     assert r.status_code == 502

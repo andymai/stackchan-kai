@@ -4,7 +4,12 @@ A live 3D mirror of the Stack-chan running locally on the sidecar host —
 TypeScript + [Vite](https://vite.dev/) + [three.js](https://threejs.org/).
 The sidecar's FastAPI process mounts the built bundle under `/companion/`
 and relays the firmware's SSE state stream via `/v1/state-proxy`, so the
-browser only ever talks to localhost.
+browser only ever talks to the sidecar.
+
+The page asks for `SIDECAR_BEARER_TOKEN` and exchanges it for a session
+cookie, because `EventSource` cannot send an `Authorization` header. See the
+[sidecar README](../README.md#companion-page) for the routes and the session
+rules.
 
 This is intentionally separate from the on-device operator dashboard
 (under `web/` at the repo root): that one is served from CoreS3 flash and
@@ -42,5 +47,6 @@ src/
   scene.ts           - three.js scene (body, head, face decal, status LED)
   face-texture.ts    - 2D-canvas port of the dashboard's schematic face glyph
   state.ts           - SSE client + smoothed pose / idle anim drivers
+  session.ts         - login dialog: exchanges the sidecar token for a cookie
   styles.css         - HUD + canvas layout
 ```
