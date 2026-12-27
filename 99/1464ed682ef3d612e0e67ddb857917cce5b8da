@@ -1,0 +1,26 @@
+crates/stackchan-firmware/src/agent_sidecar.rs
+  s_16e4c3aefa66e5::t_0da138d24318be 730-731,753-756,860-861,867-874,894-899,1030-1034,1040,1042-1044
+  s_16e4c3aefa66e5::t_57c854d7b34222 59
+crates/stackchan-firmware/src/voicevox.rs
+  s_16e4c3aefa66e5::t_0da138d24318be 28-29,42,409-411,426-427,429
+crates/stackchan-net/src/http_parse.rs
+  s_16e4c3aefa66e5::t_0da138d24318be 110
+  s_16e4c3aefa66e5::t_70e1d633dfcfda 1,12-14,51-62,79-109,111-126,350-408,410,414,416,425,427
+  s_16e4c3aefa66e5::t_27183d77e204ea 409,411-413,415,417-424,426,428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "991464ed682ef3d612e0e67ddb857917cce5b8da",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
