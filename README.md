@@ -137,7 +137,6 @@ This project deliberately does not:
 
 - The project tests on a single CoreS3 unit. The BMM150 magnetometer on this kit is bench-only, because interference from the chassis makes the reading in the enclosure unusable. The project uses the other sensors regularly.
 - The HTTP plane is LAN-only and has no TLS. The bearer-token gate is not a hardened auth surface for an untrusted network.
-- All public APIs are Experimental per [STABILITY.md](./STABILITY.md). Minor releases will break things.
 - This is a single-maintainer project. Responses to issues and PRs are best-effort, with no fixed cadence.
 
 ## License
