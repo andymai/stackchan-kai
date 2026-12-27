@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/andymai/stackchan-kai/compare/bm8563-v0.8.1...bm8563-v0.8.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sim:** show the --ssid flag of sc-config and refuse an empty value ([#706](https://github.com/andymai/stackchan-kai/issues/706)) ([eadf8ce](https://github.com/andymai/stackchan-kai/commit/eadf8cecb46d4074337f7090703992b996536113))
+
 ## [0.8.1](https://github.com/andymai/stackchan-kai/compare/bm8563-v0.8.0...bm8563-v0.8.1) (2026-08-24)
 
 

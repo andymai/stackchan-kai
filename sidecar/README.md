@@ -144,6 +144,48 @@ switching personas under the same session_id gets a clean slate for the
 new voice; the old voice's turns stay addressable under their own bucket
 until the TTL sweep.
 
+## Companion page
+
+The sidecar serves a 3D mirror of the robot at `/companion/`. The page shows
+the live state and the last turn, and it can open the microphone or set an
+emotion. Build it once, then open `http://localhost:8080/companion/`:
+
+```bash
+just sidecar-companion-build
+```
+
+The Docker image does not contain the page.
+
+The page asks for the value of `SIDECAR_BEARER_TOKEN` and exchanges it for a
+session cookie. The sidecar ends a session after 30 days, and a restart ends
+all sessions. Then the page asks for the token again. The sidecar keeps 64
+sessions at most, and one more sign-in ends the oldest one. A wrong token gets
+its reply after one second.
+
+These routes need the session cookie or the `Authorization: Bearer <token>`
+header, and they answer `401` without one:
+
+| Route | Function |
+|---|---|
+| `GET /v1/state-proxy` | relays the state stream of the firmware |
+| `GET /v1/session-status` | streams the agent state and the last turn |
+| `POST /v1/firmware-cmd/{listen,emotion}` | sends a command with the firmware token |
+| `GET /v1/companion/session` | answers `204` when the session is valid |
+| `GET /companion/healthz` | shows the firmware URL |
+
+`POST /v1/companion/session` takes the bearer token and sets the cookie. A
+request from a page of a different origin gets `403`. A reverse proxy in front
+of the sidecar must send the original `Host` header, or each `POST` from the
+page gets `403` too.
+
+A browser sends a cookie to each port of a host name. Run the sidecar on a host
+name whose other services you trust.
+
+The sidecar speaks plain HTTP. Put an HTTPS proxy in front of it on a network
+that you do not trust.
+
+Set `SIDECAR_COMPANION_ENABLED=false` to turn off the page and these routes.
+
 ## Provider selection
 
 Pick STT and LLM backends via `config.toml` (or env vars). Each provider has
