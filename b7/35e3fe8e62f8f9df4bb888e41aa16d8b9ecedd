@@ -1,0 +1,21 @@
+crates/stackchan-net/tests/http_reference.rs
+  s_16e4c3aefa66e5::t_0a3c93a3bf0aa1 6-14,27
+docs/http.md
+  s_16e4c3aefa66e5::t_18f3a231eb82a2 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b735e3fe8e62f8f9df4bb888e41aa16d8b9ecedd",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
