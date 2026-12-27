@@ -71,8 +71,12 @@ curl -sS http://stackchan.local/settings > settings.json
 $EDITOR settings.json
 curl -sS -X PUT --data-binary @settings.json \
     -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $HTTP_TOKEN" \
     http://stackchan.local/settings
 ```
+
+`$HTTP_TOKEN` is the `auth.token` of `STACKCHAN.RON`. `PUT /settings`
+needs one: see [Auth](http#auth) for how to set the first token.
 
 The redacted `"***"` sentinel echoes back unchanged on `PUT` and
 the firmware substitutes the persisted value — leave `wifi.psk`,

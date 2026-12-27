@@ -57,6 +57,7 @@ pub mod crash_latch;
 pub mod dance;
 pub mod error;
 pub mod esp_now;
+pub mod http_auth;
 pub mod http_command;
 pub mod http_parse;
 pub mod mcp;
