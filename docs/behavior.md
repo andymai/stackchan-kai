@@ -41,10 +41,12 @@ enough to warrant its own page (e.g. audio debug, sidecar), the
 Reboot semantics: the firmware reads every field in this block once,
 when the task or modifier that uses it starts. `PUT /settings` and
 `POST /behavior` save the new value, but it needs a power-cycle or
-`POST /restart` to take effect. The reply `{"reboot_required": true}`
-says that a change in this request needs a restart. It does not report an
-earlier change: a later `PUT /settings` that changes only the volume
-answers `false`, and the earlier change still waits for the restart.
+`POST /restart` to take effect. `PUT /settings` answers
+`{"reboot_required": true}` when a change in this request needs a restart.
+It does not report an earlier change: a later `PUT /settings` that changes
+only the volume answers `false`, and the earlier change still waits for the
+restart. `POST /behavior` always answers `true`, also when the flag already
+has the requested value.
 
 ## Workflows
 
