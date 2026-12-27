@@ -1,0 +1,21 @@
+tools/kws-trainer/src/kws_trainer/cli/build_dataset.py
+  s_16e4c3aefa66e5::t_15f2c1749012c4 131-141
+tools/kws-trainer/tests/test_build_dataset_cli.py
+  s_16e4c3aefa66e5::t_976a8c50389530 1-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "68c4e2867dea64d9093d19f00a50fd07a5f82fe9",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
