@@ -128,12 +128,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
 
-    splits = split_recordings(
-        scan.recordings,
-        val_fraction=args.val_fraction,
-        test_fraction=args.test_fraction,
-        seed=args.seed,
-    )
+    try:
+        splits = split_recordings(
+            scan.recordings,
+            val_fraction=args.val_fraction,
+            test_fraction=args.test_fraction,
+            seed=args.seed,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     write_manifest(splits, args.output, base=input_dir, split_seed=args.seed)
 
     summary = summarize_splits(splits)
