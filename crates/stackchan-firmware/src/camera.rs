@@ -58,6 +58,8 @@
               the camera and render tasks; see module docs"
 )]
 
+use core::sync::atomic::{AtomicU32, Ordering};
+
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use esp_hal::{
@@ -124,6 +126,30 @@ pub static CAMERA_MODE_SIGNAL: Signal<CriticalSectionRawMutex, bool> = Signal::n
 /// completed buffer and (a) emits a stats + thumbnail-strip log over
 /// RTT, and (b) writes the raw RGB565 frame to `/sd/CAPTURE.565`.
 pub static CAMERA_CAPTURE_REQUEST: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// Captures that the camera task started since boot.
+static CAPTURES_STARTED: AtomicU32 = AtomicU32::new(0);
+
+/// Number of the capture in `/sd/CAPTURE.565`, or `0` when the file is
+/// from an earlier boot.
+static CAPTURE_STORED: AtomicU32 = AtomicU32::new(0);
+
+/// Ask the camera task for a still. Returns the number that
+/// [`stored_capture`] shows once the photo is on the SD card.
+///
+/// Requests that arrive before the camera task takes the first one
+/// share its photo.
+pub fn request_capture() -> u32 {
+    CAMERA_CAPTURE_REQUEST.signal(());
+    CAPTURES_STARTED.load(Ordering::Relaxed).wrapping_add(1)
+}
+
+/// Number of the capture in `/sd/CAPTURE.565`. Read it in the same
+/// [`crate::storage::with_storage`] call as the file, so the two match.
+#[must_use]
+pub fn stored_capture() -> u32 {
+    CAPTURE_STORED.load(Ordering::Relaxed)
+}
 
 /// Listening-attention hint, render task → camera task.
 ///
@@ -601,8 +627,11 @@ pub async fn run_camera_task(p: CameraPeripherals) -> ! {
             // during the write, which is acceptable for an
             // operator-triggered debug action.
             if CAMERA_CAPTURE_REQUEST.try_take().is_some() {
+                let seq = CAPTURES_STARTED
+                    .fetch_add(1, Ordering::Relaxed)
+                    .wrapping_add(1);
                 log_capture_stats(active_idx, view);
-                save_capture_to_sd(view).await;
+                save_capture_to_sd(view, seq).await;
             }
         }
 
@@ -776,11 +805,15 @@ async fn build_tracker_config() -> TrackerConfig {
     cfg
 }
 
-/// Persist a captured frame to `/sd/CAPTURE.565`. Logs success
+/// Persist capture `seq` to `/sd/CAPTURE.565`. Logs success
 /// (with byte count + filename) or the failure mode the operator
 /// needs to act on (no SD mounted, SPI/FAT error). Never panics.
-async fn save_capture_to_sd(frame: &[u8]) {
-    let result = crate::storage::with_storage(|s| s.write_capture(frame)).await;
+async fn save_capture_to_sd(frame: &[u8], seq: u32) {
+    let result = crate::storage::with_storage(|s| {
+        s.write_capture(frame)
+            .inspect(|()| CAPTURE_STORED.store(seq, Ordering::Relaxed))
+    })
+    .await;
     match result {
         Some(Ok(())) => defmt::info!(
             "camera: capture saved to /sd/CAPTURE.565 ({=usize} bytes raw RGB565 BE)",

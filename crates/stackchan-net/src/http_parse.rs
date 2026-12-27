@@ -1,4 +1,4 @@
-//! Byte-level helpers for the firmware's HTTP request parser.
+//! Byte-level helpers for the firmware's HTTP server.
 //!
 //! These live here (not in `stackchan-firmware`) so they get host-side
 //! `cargo test` coverage. The firmware crate compiles only for
@@ -9,8 +9,9 @@
 //!
 //! Functions here are deliberately small and protocol-specific
 //! (`header_block`, `parse_content_length`, `parse_bearer_token`,
-//! `ct_eq`) plus a few generic byte helpers the firmware currently uses
-//! (`find_subsequence`, `split_once`, `trim_ascii`). The firmware's
+//! `ct_eq`, `status_reason`) plus a few generic byte helpers the
+//! firmware currently uses (`find_subsequence`, `split_once`,
+//! `trim_ascii`). The firmware's
 //! `net::http` module owns the higher-level state machine and maps
 //! [`ParseError`] into its own `HttpError` surface.
 
@@ -114,6 +115,28 @@ pub fn parse_bearer_token(headers: &[u8]) -> Option<&str> {
         return core::str::from_utf8(token).ok();
     }
     None
+}
+
+/// Reason phrase for the status line of a response.
+///
+/// Covers the codes that the server passes to its general response
+/// writers. `204` and `401` have writers of their own.
+#[must_use]
+pub const fn status_reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        202 => "Accepted",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        409 => "Conflict",
+        413 => "Payload Too Large",
+        431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        _ => "Unknown",
+    }
 }
 
 /// Constant-time byte comparison.
@@ -321,6 +344,30 @@ mod tests {
         // space) is malformed — keep scanning rather than bailing.
         let headers = b"Authorization: malformed\r\nAuthorization: Bearer ok\r\n";
         assert_eq!(parse_bearer_token(headers), Some("ok"));
+    }
+
+    #[test]
+    fn status_reason_names_each_status_the_server_sends() {
+        for (status, reason) in [
+            (200, "OK"),
+            (202, "Accepted"),
+            (400, "Bad Request"),
+            (403, "Forbidden"),
+            (404, "Not Found"),
+            (405, "Method Not Allowed"),
+            (409, "Conflict"),
+            (413, "Payload Too Large"),
+            (431, "Request Header Fields Too Large"),
+            (500, "Internal Server Error"),
+            (503, "Service Unavailable"),
+        ] {
+            assert_eq!(status_reason(status), reason, "status {status}");
+        }
+    }
+
+    #[test]
+    fn status_reason_does_not_call_an_unknown_status_ok() {
+        assert_eq!(status_reason(418), "Unknown");
     }
 
     #[test]

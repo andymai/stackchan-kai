@@ -131,6 +131,15 @@ pub struct HeadOffsets {
     pub tilt_offset_deg: f32,
 }
 
+impl From<stackchan_net::http_command::HeadOffsets> for HeadOffsets {
+    fn from(o: stackchan_net::http_command::HeadOffsets) -> Self {
+        Self {
+            yaw_offset_deg: o.yaw_offset_deg,
+            tilt_offset_deg: o.tilt_offset_deg,
+        }
+    }
+}
+
 impl HeadOffsets {
     /// Apply this offset to a commanded pose, returning the
     /// servo-bound pose. Pure addition — no clamping; the `SCServo`
