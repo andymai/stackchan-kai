@@ -533,7 +533,7 @@ mod tests {
             0xC0 | u8_to_bcd(7),                 // hours = 7, upper bits 6-7 reserved set
             0xC0 | u8_to_bcd(28),                // day = 28, upper bits 6-7 reserved set
             0xF8 | 3,                            // weekday = 3, bits 3-7 noise
-            CENTURY_FLAG | 0xE0 | u8_to_bcd(11), // month = 11, century=1, bits 5-7 noise
+            CENTURY_FLAG | 0x60 | u8_to_bcd(11), // month = 11, century=1, bits 5-6 noise
             u8_to_bcd(99),                       // year = 1999 (with century=1)
         ];
         let decoded = decode_datetime(bytes);

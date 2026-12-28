@@ -10,3 +10,7 @@ Edit `tokens.css` to change a value once and have it propagate across
 both surfaces. The palette is rooted in the avatar's physical DNA
 (coral cheek, warm face white, dark CoreS3 chassis) defined in
 `crates/stackchan-core/src/palette.rs`.
+
+The tokens follow the light or dark setting of the system. A surface
+that has only a dark design, such as the companion, sets
+`data-theme="dark"` on its `<html>` element.

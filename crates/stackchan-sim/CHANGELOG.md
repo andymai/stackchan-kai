@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.24.6](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.24.5...stackchan-sim-v0.24.6) (2026-12-27)
+
+## [0.24.5](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.24.4...stackchan-sim-v0.24.5) (2026-12-27)
+
+## [0.24.4](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.24.3...stackchan-sim-v0.24.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sim:** show the --ssid flag of sc-config and refuse an empty value ([#706](https://github.com/andymai/stackchan-kai/issues/706)) ([eadf8ce](https://github.com/andymai/stackchan-kai/commit/eadf8cecb46d4074337f7090703992b996536113))
+
 ## [0.24.3](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.24.2...stackchan-sim-v0.24.3) (2026-11-29)
 
 

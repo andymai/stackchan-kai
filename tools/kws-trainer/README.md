@@ -45,11 +45,18 @@ run `kws-record` to capture WAVs:
 3. On the training host:
 
    ```bash
-   uv run kws-record --listen-port 5005 --duration 5 \
-                     --output samples/positive-001.wav
+   uv run kws-record --source stackchan.local --listen-port 5005 \
+                     --duration 5 --output samples/positive-001.wav
    ```
 
    Speak the wake phrase during the recording window.
+
+   `--source` is the IPv4 address or the host name of the robot. The
+   recorder refuses the packets of each other sender. It listens on the
+   address of the host that the robot can reach. If the target in step 1
+   names a different address of the host, set `--bind-addr` to it. If the
+   target is a broadcast address such as `192.168.1.255`, set
+   `--bind-addr 0.0.0.0`.
 
 4. Repeat for ~50 positive samples (wake phrase spoken in different
    tones / distances) and ~200 negative samples (room noise, music,
@@ -78,7 +85,9 @@ Operator-facing knobs:
 
 - `--val-fraction` / `--test-fraction` (defaults 0.15 each) —
   per-label stratified hold-out, so a small `silence` bucket isn't
-  crowded out of validation by a much larger `negative` bucket.
+  crowded out of validation by a much larger `negative` bucket. With
+  the defaults, a label needs at least 4 files to get one in each
+  hold-out split. The tool prints a warning when a label gets none.
 - `--strict` — exit non-zero if any WAV is rejected (wrong sample
   rate, stereo, < 0.5 s). Useful in CI; default behaviour logs and
   continues so a single bad file doesn't stop manifest generation.

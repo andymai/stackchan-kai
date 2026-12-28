@@ -103,6 +103,7 @@
 //! - `GET /settings/backup` — same payload UNREDACTED. The single
 //!   auth-gated GET (every other GET stays open) — returning real
 //!   secrets is what makes the backup usable for restore via PUT.
+//!   Same always-auth gate as `/restart`.
 //! - `PUT /settings` — [`stackchan_net::Config`] body; omitted
 //!   optional blocks keep their persisted values, present blocks
 //!   replace wholesale.
@@ -111,14 +112,16 @@
 //!   immediately via [`super::wifi::WIFI_RECONFIG`] and audio
 //!   mirrors into the live snapshot — `reboot_required` reflects
 //!   only the blocks that take effect at start-up (mDNS hostname,
-//!   SNTP, tracker tuning).
+//!   SNTP, tracker tuning). Same always-auth gate as `/restart`.
 //!
 //! ## Auth
 //!
-//! `PUT` and `POST` routes are gated by `auth.token` from the
-//! persisted config. Empty token (default) leaves the LAN open;
-//! a non-empty token requires `Authorization: Bearer <token>` and
-//! returns `401` on mismatch. Read routes stay unauthenticated.
+//! [`TokenRule`] has the rule of each route. `PUT /settings`,
+//! `GET /settings/backup`, `/restart`, `/factory-reset`, and
+//! `/firmware/update` always need `Authorization: Bearer <token>`,
+//! so they return `401` until `auth.token` is set. The other `POST`
+//! routes need the token when `auth.token` is set. The other read
+//! routes stay unauthenticated.
 //!
 //! Avatar-state writes (POST /emotion, /look-at, /reset) funnel
 //! through [`REMOTE_COMMAND_QUEUE`]; the render task drains it
@@ -146,6 +149,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::Duration;
 use embedded_io_async::Write as AsyncWrite;
 use stackchan_core::{Clock as _, RemoteCommand};
+use stackchan_net::http_auth::TokenRule;
 use stackchan_net::http_command::{self as json, JsonError};
 use stackchan_net::http_parse::{
     ct_eq, find_subsequence, header_block, parse_bearer_token, parse_content_length,
@@ -159,8 +163,8 @@ use super::respond::{
 use super::snapshot::{self, AvatarSnapshot};
 use super::wifi::{LINK_READY, WIFI_RECONFIG, WifiCreds};
 
-/// Listening port. LAN-only; write routes are gated on the
-/// configured `auth.token` (empty = no auth).
+/// Listening port. LAN-only; [`TokenRule`] has the token rule of
+/// each route.
 const HTTP_PORT: u16 = 80;
 
 /// Maximum request line + headers + body size we'll buffer before
@@ -412,34 +416,14 @@ async fn serve_one(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
     let body = core::str::from_utf8(&buf[body_start..body_start + content_length])
         .map_err(|_| HttpError::Malformed)?;
 
-    // Gate write routes on the configured bearer token. An empty
-    // token (or missing config snapshot during the brief boot
-    // window) is treated as "auth disabled" — preserves the LAN-
-    // open behaviour for operators who haven't opted in.
-    //
-    // Two exceptions on the otherwise-open GET / always-open POST
-    // side:
-    //
-    // 1. `GET /settings/backup` returns the full config including
-    //    secrets — auth-gated like a write, by design.
-    // 2. `POST /restart` and `POST /factory-reset` always require an
-    //    authenticated token, even when the global token is empty.
-    //    Destructive ops shouldn't ride the LAN-open default; an
-    //    operator must opt in to recovery by setting a token first.
-    let backup_get = method == "GET" && path == "/settings/backup";
-    let destructive = method == "POST" && (path == "/restart" || path == "/factory-reset");
-    if matches!(method, "PUT" | "POST") || backup_get {
+    let token_rule = TokenRule::for_route(method, path);
+    if token_rule != TokenRule::Open {
         let provided = parse_bearer_token(header_block(&buf, line_end, header_end));
         let snapshot = crate::storage::CONFIG_SNAPSHOT.lock().await;
-        let authorized = match snapshot.as_ref() {
-            Some(cfg) if !cfg.auth.token.is_empty() => {
-                provided.is_some_and(|t| ct_eq(t.as_bytes(), cfg.auth.token.as_bytes()))
-            }
-            // Empty token = LAN-open for everyday ops, but destructive
-            // routes need an explicit opt-in.
-            _ if destructive => false,
-            _ => true,
-        };
+        // No snapshot (no SD card, or the short time before the boot
+        // path loads the config) has the same effect as an empty token.
+        let configured = snapshot.as_ref().map_or("", |cfg| cfg.auth.token.as_str());
+        let authorized = token_rule.permits(configured, provided);
         drop(snapshot);
         if !authorized {
             return Err(HttpError::Unauthorized);
@@ -741,8 +725,8 @@ async fn handle_get_settings(socket: &mut TcpSocket<'_>) -> Result<(), HttpError
 ///
 /// The one auth-gated GET in this control plane: returning real
 /// `wifi.psk` and `auth.token` over the wire is what makes a backup
-/// usable for restore via PUT, but it's also why this route requires
-/// the bearer token while every other GET stays open.
+/// usable for restore via PUT, but it's also why this route always
+/// requires the bearer token while every other GET stays open.
 async fn handle_get_settings_backup(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
     let snapshot = crate::storage::CONFIG_SNAPSHOT.lock().await.clone();
     let Some(config) = snapshot else {

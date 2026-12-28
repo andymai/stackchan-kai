@@ -13,6 +13,7 @@ import logging
 
 import httpx
 
+from ..keep_alive import KeepAliveClient
 from .errors import TTSError
 from .protocol import PCM_SAMPLE_RATE_HZ, TTSResult
 
@@ -41,7 +42,7 @@ class ElevenLabsProvider:
         self._api_key = api_key
         self._voice_id = voice_id
         self._model_id = model_id
-        self._timeout_seconds = timeout_seconds
+        self._client = KeepAliveClient(timeout_seconds=timeout_seconds)
 
     async def synthesize(self, text: str) -> TTSResult:
         if not self._api_key:
@@ -51,14 +52,12 @@ class ElevenLabsProvider:
         endpoint = _ENDPOINT_TEMPLATE.format(voice_id=self._voice_id)
         headers = {
             "xi-api-key": self._api_key,
-            "Accept": "audio/pcm",
             "Content-Type": "application/json",
         }
         params = {"output_format": f"pcm_{PCM_SAMPLE_RATE_HZ}"}
         body = {"text": text, "model_id": self._model_id}
         try:
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
-                response = await client.post(endpoint, headers=headers, params=params, json=body)
+            response = await self._client.post(endpoint, headers=headers, params=params, json=body)
         except httpx.HTTPError as e:
             raise TTSError("synthesize", f"http error: {e}") from e
         if response.status_code != 200:
@@ -81,3 +80,6 @@ class ElevenLabsProvider:
             self._model_id,
         )
         return TTSResult(pcm=pcm, provider=self.name, voice=self._voice_id)
+
+    async def aclose(self) -> None:
+        await self._client.aclose()

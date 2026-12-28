@@ -100,6 +100,15 @@ def test_wav_to_pcm_rejects_wrong_sample_width(tmp_path: Path) -> None:
     assert "width 4" in exc_info.value.detail
 
 
+def test_wav_to_pcm_rejects_zero_byte_file(tmp_path: Path) -> None:
+    wav = tmp_path / "zero.wav"
+    wav.touch()
+    with pytest.raises(TTSError) as exc_info:
+        wav_to_pcm(wav, provider="piper")
+    assert exc_info.value.stage == "transcode"
+    assert "EOFError" in exc_info.value.detail
+
+
 def test_wav_to_pcm_includes_provider_in_error(tmp_path: Path) -> None:
     # Missing file: provider name must appear in the error so the
     # log line points at the right offender when two providers are

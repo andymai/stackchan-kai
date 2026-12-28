@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.116.4](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.3...stackchan-firmware-v0.116.4) (2026-12-27)
+
+## [0.116.3](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.2...stackchan-firmware-v0.116.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **http:** apply the token rule of /restart to the settings routes ([#711](https://github.com/andymai/stackchan-kai/issues/711)) ([9ccda3e](https://github.com/andymai/stackchan-kai/commit/9ccda3ed57c29c134a4166ed39d3cd0565f59a5b))
+
+## [0.116.2](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.1...stackchan-firmware-v0.116.2) (2026-12-27)
+
 ## [0.116.1](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.0...stackchan-firmware-v0.116.1) (2026-11-29)
 
 

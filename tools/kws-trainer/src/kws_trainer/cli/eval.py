@@ -113,6 +113,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    except (wave.Error, EOFError) as e:
+        print(f"error: {args.input} is not a readable WAV: {e!r}", file=sys.stderr)
+        return 2
     if pcm.size == 0:
         print(f"error: {args.input} contains zero samples", file=sys.stderr)
         return 2

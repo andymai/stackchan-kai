@@ -35,6 +35,9 @@ COPY --chown=sidecar:sidecar personas /app/personas
 
 USER sidecar
 
+# A new named volume copies the owner of its mount point.
+RUN mkdir -p /home/sidecar/.cache/huggingface
+
 EXPOSE 8080
 
 CMD ["python", "-m", "stackchan_sidecar"]
