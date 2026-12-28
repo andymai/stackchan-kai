@@ -1,6 +1,6 @@
 {
   "crates/stackchan-core": "0.38.2",
-  "crates/stackchan-sim": "0.26.0",
+  "crates/stackchan-sim": "0.27.0",
   "crates/stackchan-audio-features": "0.2.0",
   "crates/stackchan-desktop-protocol": "0.1.1",
   "crates/stackchan-net": "0.20.0",
