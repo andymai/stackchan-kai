@@ -228,6 +228,22 @@ unset to use the default model of that provider:
 | `llm_provider = "openai"` | `gpt-4o-mini` |
 | `llm_provider = "ollama"` | `llama3.2:3b` |
 
+`stt_language` is the language that you speak to the robot, as a Whisper
+language code such as `ja` (default `en`). Most of these codes are ISO 639-1
+codes, but Javanese is `jw` and not `jv`. The setting applies to each STT
+provider. The sidecar does not start with an unknown code.
+
+- `faster_whisper`: the default model `base.en` knows only English. For a
+  different language, set `stt_model` too, for example to `base`. Cantonese
+  (`yue`) needs a newer model, for example `large-v3`.
+- `deepgram`: the language tags of the Deepgram documentation work too, such as
+  `pt-BR`, or `multi` for the multilingual mode.
+
+The sidecar cannot know at the start if OpenAI or Deepgram knows the language.
+If the service refuses it, the reply has the error code `stt_failed`.
+
+The language of the reply comes from the persona and from the TTS voice.
+
 ## Resilience
 
 Each upstream call (STT, LLM) runs under a per-stage `asyncio.wait_for`

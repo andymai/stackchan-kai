@@ -17,9 +17,10 @@ def _pcm_to_wav(pcm: bytes, sample_rate: int) -> bytes:
 
 
 class OpenAIWhisperSTT:
-    def __init__(self, api_key: str, model: str = DEFAULT_MODEL) -> None:
+    def __init__(self, api_key: str, model: str = DEFAULT_MODEL, language: str = "en") -> None:
         self._client = openai.AsyncOpenAI(api_key=api_key)
         self._model = model
+        self._language = language
 
     async def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> str:
         if not pcm:
@@ -28,6 +29,6 @@ class OpenAIWhisperSTT:
         response = await self._client.audio.transcriptions.create(
             model=self._model,
             file=("audio.wav", wav_bytes, "audio/wav"),
-            language="en",
+            language=self._language,
         )
         return (getattr(response, "text", "") or "").strip()

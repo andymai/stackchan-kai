@@ -16,6 +16,7 @@ def _build_stt(settings: Settings) -> STTProvider:
         return openai_whisper.OpenAIWhisperSTT(
             api_key=settings.openai_api_key,
             model=settings.stt_model or openai_whisper.DEFAULT_MODEL,
+            language=settings.stt_language,
         )
     if settings.stt_provider == "deepgram":
         from .stt import deepgram
@@ -23,11 +24,13 @@ def _build_stt(settings: Settings) -> STTProvider:
         return deepgram.DeepgramSTT(
             api_key=settings.deepgram_api_key,
             model=settings.stt_model or deepgram.DEFAULT_MODEL,
+            language=settings.stt_language,
         )
     from .stt import faster_whisper
 
     return faster_whisper.FasterWhisperSTT(
         model_name=settings.stt_model or faster_whisper.DEFAULT_MODEL,
+        language=settings.stt_language,
     )
 
 

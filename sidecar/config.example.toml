@@ -15,6 +15,9 @@ ollama_host = "http://localhost:11434"
 # stt_model = "base.en"
 # llm_model = "claude-haiku-4-5"
 
+# Spoken language. A Whisper model with the suffix `.en` knows only English.
+stt_language = "en"
+
 # Resilience. Per-stage timeouts wrap each provider call; bounded retries
 # cover transient upstream classes (Anthropic 529, OpenAI 5xx, Deepgram 5xx,
 # httpx network errors). The total deadline is shared across STT + LLM so a
