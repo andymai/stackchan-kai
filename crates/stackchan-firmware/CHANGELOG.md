@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.116.5](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.4...stackchan-firmware-v0.116.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **http:** answer a request that has no headers ([#700](https://github.com/andymai/stackchan-kai/issues/700)) ([3023989](https://github.com/andymai/stackchan-kai/commit/3023989a2dda285d1bf7f1a47e73dcdbfc892f14))
+
 ## [0.116.4](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.3...stackchan-firmware-v0.116.4) (2026-12-27)
 
 ## [0.116.3](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.116.2...stackchan-firmware-v0.116.3) (2026-12-27)
