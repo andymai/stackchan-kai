@@ -72,12 +72,14 @@ pub struct DancePlayer {
     last_pan_deg: f32,
     /// Tilt counterpart of [`Self::last_pan_deg`].
     last_tilt_deg: f32,
-    /// Whether the player wrote a non-`None` emotion / decorator /
-    /// `led_override` on the previous tick. Tracked so the cleanup pass
-    /// at script end clears only the channels the player owned.
+    /// Whether the player wrote a non-`None` emotion / `led_override`
+    /// on the previous tick. Tracked so the cleanup pass at script end
+    /// clears only the channels the player owned.
     held_emotion: bool,
-    /// See [`Self::held_emotion`].
-    held_decorator: bool,
+    /// Decorator that the player wrote on the previous tick. A trigger
+    /// can replace it earlier in the frame, and the release then keeps
+    /// the decorator of the trigger.
+    held_decorator: Option<DecoratorState>,
     /// See [`Self::held_emotion`].
     held_led: bool,
 }
@@ -102,7 +104,7 @@ impl DancePlayer {
             last_pan_deg: 0.0,
             last_tilt_deg: 0.0,
             held_emotion: false,
-            held_decorator: false,
+            held_decorator: None,
             held_led: false,
         }
     }
@@ -220,9 +222,9 @@ impl Modifier for DancePlayer {
         // expiry modifier honors `expires_at`, so we set a generous
         // expiry that covers the next keyframe + tail.
         if let Some(kind) = sample.decorator {
-            entity.face.decorator =
-                Some(DecoratorState::hold_for(kind, now, DANCE_AUTONOMY_HOLD_MS));
-            self.held_decorator = true;
+            let state = DecoratorState::hold_for(kind, now, DANCE_AUTONOMY_HOLD_MS);
+            entity.face.decorator = Some(state);
+            self.held_decorator = Some(state);
         } else {
             self.release_decorator(entity);
         }
@@ -279,7 +281,7 @@ impl DancePlayer {
     }
 
     /// Clear emotion / decorator / led overrides we previously held.
-    const fn release_overrides(&mut self, entity: &mut Entity) {
+    fn release_overrides(&mut self, entity: &mut Entity) {
         self.release_emotion(entity);
         self.release_decorator(entity);
         self.release_led(entity);
@@ -298,11 +300,11 @@ impl DancePlayer {
         self.held_emotion = false;
     }
 
-    /// Clear the decorator if the player holds it.
-    const fn release_decorator(&mut self, entity: &mut Entity) {
-        if self.held_decorator {
+    /// Clear the decorator if it is still the one that the player wrote.
+    fn release_decorator(&mut self, entity: &mut Entity) {
+        let held = self.held_decorator.take();
+        if held.is_some() && entity.face.decorator == held {
             entity.face.decorator = None;
-            self.held_decorator = false;
         }
     }
 

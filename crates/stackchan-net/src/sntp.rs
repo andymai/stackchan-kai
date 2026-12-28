@@ -22,24 +22,31 @@ const RESYNC_INTERVAL_SECS: u32 = 3_600;
 const FIRST_RETRY_SECS: u32 = 30;
 
 /// Reasons a received packet gives no usable time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, thiserror::Error, PartialEq, Eq)]
 pub enum ReplyError {
     /// The packet came from a different address or port than the
     /// server's.
+    #[error("the packet did not come from the server")]
     WrongSender,
     /// Fewer than [`PACKET_LEN`] bytes.
+    #[error("fewer than {PACKET_LEN} bytes")]
     TooShort,
     /// Originate timestamp is not the value that the query sent.
+    #[error("the originate timestamp is not the one of the query")]
     WrongOriginate,
     /// Mode field is not `4` (server). Carries the received mode.
+    #[error("mode {0} is not a server reply")]
     NotServer(u8),
     /// Leap indicator is `3`: the server's own clock is not
     /// synchronized.
+    #[error("the clock of the server is not synchronized")]
     Unsynchronized,
     /// Stratum is outside `1..=15`. `0` is a kiss-o'-death packet.
+    #[error("stratum {0} is not in 1..=15")]
     InvalidStratum(u8),
     /// Transmit timestamp is zero, which RFC 4330 defines as "not
     /// available".
+    #[error("no transmit timestamp")]
     NoTimestamp,
 }
 
