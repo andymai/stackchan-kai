@@ -1,6 +1,6 @@
 [package]
 name = "stackchan-sim"
-version = "0.24.6"
+version = "0.24.7"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -37,11 +37,14 @@ eframe = { version = "0.38", optional = true }
 stackchan-net = { path = "../stackchan-net", optional = true }
 
 # Optional: the `sc-ota` host binary signs firmware images for
-# `POST /firmware/update` with the same Ed25519 crate the firmware
-# verifies with. `getrandom` seeds `keygen` from the OS RNG; it's the
-# 0.3 line already in the lock, where ed25519-compact's own `random`
-# feature would pull a second getrandom major.
+# `POST /firmware/update` with the same Ed25519 and SLH-DSA crates the
+# firmware verifies with. `getrandom` seeds `keygen` from the OS RNG;
+# it's the 0.3 line already in the lock, where ed25519-compact's own
+# `random` feature would pull a second getrandom major. `sha2` derives
+# the SLH-DSA key from the same seed; it's the line slh-dsa uses.
 ed25519-compact = { version = "2", default-features = false, optional = true }
+slh-dsa = { version = "0.2", default-features = false, optional = true }
+sha2 = { version = "0.11", default-features = false, optional = true }
 getrandom = { version = "0.3", optional = true }
 
 [dev-dependencies]
@@ -59,7 +62,13 @@ viz = ["dep:eframe"]
 config-cli = ["dep:stackchan-net"]
 # Enable the `sc-ota` binary
 # (`cargo run -p stackchan-sim --bin sc-ota --features ota-cli`).
-ota-cli = ["dep:stackchan-net", "dep:ed25519-compact", "dep:getrandom"]
+ota-cli = [
+    "dep:stackchan-net",
+    "dep:ed25519-compact",
+    "dep:slh-dsa",
+    "dep:sha2",
+    "dep:getrandom",
+]
 
 [[bin]]
 name = "viz"

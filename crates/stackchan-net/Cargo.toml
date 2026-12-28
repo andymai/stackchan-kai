@@ -1,6 +1,6 @@
 [package]
 name = "stackchan-net"
-version = "0.18.4"
+version = "0.18.5"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -43,6 +43,10 @@ thiserror = { version = "2", default-features = false }
 # host. Held in `stackchan-net` (not the firmware crate) so the verify
 # path is host-testable through `parse_image` + `verify_signature`.
 ed25519-compact = { version = "2", default-features = false }
+# SLH-DSA (FIPS 205) verification, the post-quantum half of the OTA
+# image signature. `default-features = false` drops `alloc` and
+# `pkcs8/alloc`.
+slh-dsa = { version = "0.2", default-features = false }
 # `heapless::String` for fixed-cap pose-TXT formatting in
 # [`mdns_pose::format_pose_kv`]. Same line as the firmware crate, so
 # the resolver does not pull a second copy.

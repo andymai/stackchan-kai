@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.5](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.4...stackchan-net-v0.18.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **http:** answer a request that has no headers ([#700](https://github.com/andymai/stackchan-kai/issues/700)) ([3023989](https://github.com/andymai/stackchan-kai/commit/3023989a2dda285d1bf7f1a47e73dcdbfc892f14))
+
 ## [0.18.4](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.3...stackchan-net-v0.18.4) (2026-12-27)
 
 

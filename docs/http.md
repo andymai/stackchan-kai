@@ -522,17 +522,18 @@ just config validate STACKCHAN.RON                        # exits non-zero on a 
 
 The body is a signed SCFW image (layout in
 [`stackchan-net::ota`](../crates/stackchan-net/src/ota.rs)) with at
-most 4 MiB of payload. The device checks the Ed25519 signature against
-the public key baked in at build time (`STACKCHAN_OTA_PUBLIC_KEY`),
-writes the payload to the OTA slot it isn't running, points `otadata`
-at that slot, answers `200`, and reboots about 200 ms later.
+most 4 MiB of payload. The device checks two signatures, Ed25519 and
+SLH-DSA-SHA2-128s, against the public keys baked in at build time
+(`STACKCHAN_OTA_PUBLIC_KEY`), and both must be valid. Then it writes the
+payload to the OTA slot it isn't running, points `otadata` at that slot,
+answers `200`, and reboots about 200 ms later.
 
 | Code | Meaning |
 |------|---------|
 | 200  | Image verified and flashed; the device reboots into it |
 | 400  | Truncated body or bad SCFW framing |
 | 401  | Missing or wrong bearer token, or no `auth.token` configured |
-| 403  | Signature doesn't match the device's public key |
+| 403  | One or both signatures don't match the device's public keys |
 | 409  | Another update is already in flight |
 | 413  | Body larger than the 4 MiB payload cap plus framing |
 | 500  | Flash write failed |
@@ -560,6 +561,11 @@ panics isn't rolled back; reflash over USB.
 A device only accepts images signed by the key its running firmware
 was built with, so keep `STACKCHAN_OTA_PUBLIC_KEY` exported for every
 build. `just ota-image` refuses to run when it doesn't match the key.
+
+A device whose firmware checks only the Ed25519 signature answers `400`
+to these images. To move it to the current format, build with a new
+`just ota pubkey` value and run `just fmr` once over USB. The key file
+stays the same.
 
 ## Status codes
 

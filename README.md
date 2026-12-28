@@ -75,7 +75,7 @@ With `STACKCHAN.RON` on an SD card, the firmware starts Wi-Fi station mode and m
 - `POST /camera/mode` + `/camera/capture`, `GET /camera/snapshot`: switch the LCD between the camera preview and the avatar, trigger a frame, and fetch the last 320×240 RGB565 raster from SD
 - `POST /dance`: JSON keyframe stream for the `DancePlayer` modifier ([docs/dance.md](./docs/dance.md))
 - `POST /mcp`: JSON-RPC 2.0 MCP endpoint for AI agent integrations (`set_emotion`, `look_at`, `speak`, `create_reminder`, …)
-- `POST /firmware/update`: an ed25519-signed SCFW image. The firmware flashes it to the inactive OTA slot and does a soft reset. The build leaves this route out unless you set `STACKCHAN_OTA_PUBLIC_KEY` at build time. `just ota-image` builds and signs an image, and `just ota-push` uploads it.
+- `POST /firmware/update`: an SCFW image with an Ed25519 and an SLH-DSA signature. The firmware flashes it to the inactive OTA slot and does a soft reset. The build leaves this route out unless you set `STACKCHAN_OTA_PUBLIC_KEY` at build time. `just ota-image` builds and signs an image, and `just ota-push` uploads it.
 
 The full reference is in [docs/http.md](./docs/http.md).
 
@@ -121,7 +121,7 @@ The full reference is in [docs/http.md](./docs/http.md).
 
 - No `unwrap` / `expect` in library code, and typed errors in the whole workspace ([docs/errors.md](./docs/errors.md))
 - The workspace denies `unsafe`. The firmware crate allows it only behind per-module annotations, for linker symbols and register-map pointers.
-- Signed OTA path (ed25519, compiled out by default)
+- Signed OTA path (Ed25519 and SLH-DSA, compiled out by default)
 
 ## Scope
 
