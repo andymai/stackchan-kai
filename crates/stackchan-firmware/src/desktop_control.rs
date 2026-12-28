@@ -169,6 +169,9 @@ async fn handle(message: Inbound, boot: Instant, push: &mut PushState) {
 /// stale state from a previously-interrupted push so the device
 /// can't get wedged in a half-state across drag attempts.
 fn char_begin(push: &mut PushState, name: &str, total: u32) {
+    // Reset before the checks, so that the files of a refused push cannot
+    // go into the folder of a prior interrupted push.
+    *push = PushState::default();
     if !is_safe_relative_path(name) {
         defmt::warn!("desktop_control: char_begin {=str} — unsafe path", name);
         ack("char_begin", false, 0, Some("unsafe char name"));
@@ -202,8 +205,6 @@ fn char_begin(push: &mut PushState, name: &str, total: u32) {
         ack("char_begin", false, 0, Some(&reason));
         return;
     }
-    // Reset any stragglers from a prior interrupted push.
-    *push = PushState::default();
     push.active_char = Some(name.to_string());
     defmt::info!(
         "desktop_control: char_begin {=str} ({=u32}B total)",
