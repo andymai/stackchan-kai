@@ -13,6 +13,7 @@ import logging
 
 import httpx
 
+from ..keep_alive import KeepAliveClient
 from .errors import TTSError
 from .protocol import PCM_SAMPLE_RATE_HZ, TTSResult
 
@@ -23,8 +24,6 @@ _ENDPOINT_TEMPLATE = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
 # non-English voices.
 _DEFAULT_MODEL = "eleven_turbo_v2_5"
 _DEFAULT_TIMEOUT_S = 30.0
-# The httpx default of 5 s is shorter than the pause between two replies.
-_KEEPALIVE_SECONDS = 60.0
 
 
 class ElevenLabsProvider:
@@ -43,10 +42,7 @@ class ElevenLabsProvider:
         self._api_key = api_key
         self._voice_id = voice_id
         self._model_id = model_id
-        self._client = httpx.AsyncClient(
-            timeout=timeout_seconds,
-            limits=httpx.Limits(keepalive_expiry=_KEEPALIVE_SECONDS),
-        )
+        self._client = KeepAliveClient(timeout_seconds=timeout_seconds)
 
     async def synthesize(self, text: str) -> TTSResult:
         if not self._api_key:
@@ -84,3 +80,6 @@ class ElevenLabsProvider:
             self._model_id,
         )
         return TTSResult(pcm=pcm, provider=self.name, voice=self._voice_id)
+
+    async def aclose(self) -> None:
+        await self._client.aclose()

@@ -1,9 +1,7 @@
-import httpx
+from ..keep_alive import KeepAliveClient
 
 _ENDPOINT = "https://api.deepgram.com/v1/listen"
 DEFAULT_MODEL = "nova-2"
-# The httpx default of 5 s is shorter than the pause between two replies.
-_KEEPALIVE_SECONDS = 60.0
 
 
 class DeepgramSTT:
@@ -17,10 +15,7 @@ class DeepgramSTT:
         self._api_key = api_key
         self._model = model
         self._language = language
-        self._client = httpx.AsyncClient(
-            timeout=timeout_seconds,
-            limits=httpx.Limits(keepalive_expiry=_KEEPALIVE_SECONDS),
-        )
+        self._client = KeepAliveClient(timeout_seconds=timeout_seconds)
 
     async def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> str:
         if not pcm:
@@ -46,3 +41,6 @@ class DeepgramSTT:
         if not alternatives:
             return ""
         return str(alternatives[0].get("transcript", "")).strip()
+
+    async def aclose(self) -> None:
+        await self._client.aclose()

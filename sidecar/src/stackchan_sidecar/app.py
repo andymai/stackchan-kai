@@ -2,7 +2,7 @@ import logging
 import re
 import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Request
@@ -18,6 +18,7 @@ from .errors import (
     build_envelope,
     failure_kind,
 )
+from .keep_alive import HoldsConnection
 from .llm import Emotion, LLMProvider, sanitize_short
 from .personas import list_personas, load_persona
 from .retry import StageDeadlineError, retry_with_timeout
@@ -117,7 +118,11 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with session_store_lifespan(app, store):
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(session_store_lifespan(app, store))
+            for provider in (stt, tts):
+                if isinstance(provider, HoldsConnection):
+                    stack.push_async_callback(provider.aclose)
             yield
 
     app = FastAPI(title="stackchan-sidecar", version="0.1.0", lifespan=lifespan)

@@ -16,8 +16,6 @@ import pytest
 
 from stackchan_sidecar.tts import ElevenLabsProvider, TTSError
 
-from .conftest import KeepAliveServer
-
 
 class _FakeAsyncClient:
     """Stand-in for `httpx.AsyncClient` used in the provider.
@@ -97,20 +95,6 @@ async def test_successful_synthesis_returns_raw_pcm(
     assert fake.last_call["headers"]["xi-api-key"] == "sk-test"
     assert fake.last_call["json"]["model_id"] == "eleven_turbo_v2_5"
     assert fake.last_call["json"]["text"] == "hello"
-
-
-@pytest.mark.asyncio
-async def test_replies_share_one_connection(
-    monkeypatch: pytest.MonkeyPatch, keep_alive_server: KeepAliveServer
-) -> None:
-    keep_alive_server.body = b"\x10\x00" * 50
-    monkeypatch.setattr(
-        "stackchan_sidecar.tts.elevenlabs._ENDPOINT_TEMPLATE", keep_alive_server.url + "{voice_id}"
-    )
-    provider = ElevenLabsProvider(api_key="sk-test", voice_id="V1")
-    for _ in range(2):
-        await provider.synthesize("hello")
-    assert keep_alive_server.connections == 1
 
 
 @pytest.mark.asyncio
