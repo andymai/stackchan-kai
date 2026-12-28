@@ -43,7 +43,7 @@ def _frame(value: int = 0) -> bytes:
 
 
 @contextmanager
-def _sender(packets: list[tuple[str, bytes]]) -> Iterator[int]:
+def _sender(packets: list[tuple[str, bytes]], target: str = "127.0.0.1") -> Iterator[int]:
     """Send each (sender address, payload) to the free port that this gives."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("127.0.0.1", 0))
@@ -54,8 +54,9 @@ def _sender(packets: list[tuple[str, bytes]]) -> Iterator[int]:
         time.sleep(0.1)
         for address, payload in packets:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                 s.bind((address, 0))
-                s.sendto(payload, ("127.0.0.1", port))
+                s.sendto(payload, (target, port))
 
     thread = threading.Thread(target=send, daemon=True)
     thread.start()
@@ -309,8 +310,26 @@ class TestRecordCli:
             args = ["--bind-addr", "0.0.0.0", *self._args(port, output)]
             assert main(["--source", "127.0.0.1", *args]) == 2
         assert "senders seen: 127.0.0.2" in caplog.text
-        assert f"to a reachable <host>:{port}" in caplog.text
+        assert f"target is a reachable <host>:{port}, " in caplog.text
         assert not output.exists()
+
+    @pytest.mark.parametrize(
+        ("target", "bind_addr"), [("127.0.0.2", "127.0.0.2"), ("127.255.255.255", "0.0.0.0")]
+    )
+    def test_names_the_listen_address_when_the_target_has_a_different_one(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, target: str, bind_addr: str
+    ) -> None:
+        output = tmp_path / "out.wav"
+        with _sender([("127.0.0.1", _frame(1))], target) as port:
+            assert main(["--source", "127.0.0.1", *self._args(port, output)]) == 2
+        assert f"received on 127.0.0.1:{port}; " in caplog.text
+        assert f"target is 127.0.0.1:{port}, " in caplog.text
+        assert "a different address of this host, set --bind-addr to it" in caplog.text
+        assert "a broadcast address, set --bind-addr to 0.0.0.0" in caplog.text
+
+        with _sender([("127.0.0.1", _frame(1))], target) as port:
+            args = ["--bind-addr", bind_addr, *self._args(port, output)]
+            assert main(["--source", "127.0.0.1", *args]) == 0
 
     def test_reports_other_packets_when_no_audio_arrives(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -327,10 +346,17 @@ class TestRecordCli:
         assert main(["--source", "255.255.255.255", *args]) == 2
         assert "cannot reach --source 255.255.255.255" in caplog.text
 
-    @pytest.mark.parametrize("source", [[], ["--source", "no-such-robot.invalid"]])
-    def test_needs_the_address_of_the_robot(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], source: list[str]
+    @pytest.mark.parametrize("source", ["", "0.0.0.0", "no-such-robot.invalid"])
+    def test_refuses_a_source_with_no_address(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], source: str
     ) -> None:
         with pytest.raises(SystemExit):
-            main([*source, *self._args(5005, tmp_path / "out.wav")])
-        assert "--source" in capsys.readouterr().err
+            main(["--source", source, *self._args(5005, tmp_path / "out.wav")])
+        assert f"argument --source: no IPv4 address for {source!r}" in capsys.readouterr().err
+
+    def test_needs_the_address_of_the_robot(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit):
+            main(self._args(5005, tmp_path / "out.wav"))
+        assert "required: --source" in capsys.readouterr().err

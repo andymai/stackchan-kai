@@ -30,12 +30,18 @@ from kws_trainer.recorder import (
 
 _LOG = logging.getLogger("kws_trainer.cli.record")
 
+_ANY_ADDRESS = "0.0.0.0"
+
 
 def _ipv4_address(host: str) -> str:
     try:
-        return socket.gethostbyname(host)
+        address = socket.gethostbyname(host)
     except OSError as e:
         raise argparse.ArgumentTypeError(f"no IPv4 address for {host!r}: {e}") from e
+    # An empty name, for example from an unset shell variable, has this address.
+    if address == _ANY_ADDRESS:
+        raise argparse.ArgumentTypeError(f"no IPv4 address for {host!r}")
+    return address
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,7 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--bind-addr",
         help="Local address to bind. Default: the address of this host on "
         "the route to --source. Set it if audio_debug_udp_target names a "
-        "different address of this host.",
+        "different address of this host, or to 0.0.0.0 if it names a "
+        "broadcast address.",
     )
     p.add_argument(
         "-v",
@@ -132,12 +139,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     if stats.frames_received == 0:
+        target = f"{bind_addr}:{args.listen_port}"
+        hint = (
+            ". If the target names a different address of this host, set --bind-addr "
+            "to it. If it names a broadcast address, set --bind-addr to 0.0.0.0"
+        )
+        if bind_addr == _ANY_ADDRESS:
+            target, hint = f"a reachable <host>:{args.listen_port}", ""
         _LOG.error(
-            "no audio frames received; check that %s is the address of the "
-            "robot, that the firmware's behavior.audio_debug_udp_target is set "
-            "to a reachable <host>:%d, and that no firewall is dropping UDP",
-            args.source,
+            "no audio frames received on %s:%d; check that %s is the address of "
+            "the robot, that the firmware's behavior.audio_debug_udp_target is "
+            "%s, and that no firewall is dropping UDP%s",
+            bind_addr,
             args.listen_port,
+            args.source,
+            target,
+            hint,
         )
         return 2
 

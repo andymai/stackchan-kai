@@ -54,7 +54,9 @@ run `kws-record` to capture WAVs:
    `--source` is the IPv4 address or the host name of the robot. The
    recorder refuses the packets of each other sender. It listens on the
    address of the host that the robot can reach. If the target in step 1
-   names a different address of the host, set `--bind-addr` to it.
+   names a different address of the host, set `--bind-addr` to it. If the
+   target is a broadcast address such as `192.168.1.255`, set
+   `--bind-addr 0.0.0.0`.
 
 4. Repeat for ~50 positive samples (wake phrase spoken in different
    tones / distances) and ~200 negative samples (room noise, music,
