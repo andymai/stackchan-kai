@@ -235,7 +235,7 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
         )
 
     @router.post("/v1/firmware-cmd/{name}")
-    async def firmware_cmd(name: str, request: Request) -> JSONResponse:
+    async def firmware_cmd(name: str, request: Request) -> Response:
         upstream_path = _FIRMWARE_CMD_PATHS.get(name)
         if upstream_path is None:
             raise HTTPException(status_code=404, detail=f"unknown firmware command: {name}")
@@ -265,6 +265,9 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
                 status_code=resp.status_code,
                 detail=_FIRMWARE_ERRORS.get(resp.status_code, "the robot answered with an error"),
             )
+
+        if resp.status_code == 204:
+            return Response(status_code=204)
 
         ct = resp.headers.get("content-type", "")
         payload: Any
