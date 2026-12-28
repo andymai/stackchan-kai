@@ -2100,8 +2100,8 @@ async fn handle_post_camera_capture(socket: &mut TcpSocket<'_>) -> Result<(), Ht
 }
 
 /// Cap on the OTA request body. Sized for the SCFW header (12) +
-/// the worst-case payload (`MAX_OTA_PAYLOAD_BYTES`) + the signature
-/// (64). Bigger requests get a `413` before any allocation happens
+/// the worst-case payload (`MAX_OTA_PAYLOAD_BYTES`) + the signatures
+/// (7,920). Bigger requests get a `413` before any allocation happens
 /// — defends the worker against a malicious operator hammering the
 /// PSRAM allocator.
 const MAX_OTA_REQUEST_BYTES: usize = stackchan_net::ota::OTA_HEADER_LEN
