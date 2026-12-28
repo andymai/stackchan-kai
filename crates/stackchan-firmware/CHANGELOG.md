@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.3](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.117.2...stackchan-firmware-v0.117.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **firmware:** start Wi-Fi after a BLE setup, and play long replies to the end ([#704](https://github.com/andymai/stackchan-kai/issues/704)) ([3ccc898](https://github.com/andymai/stackchan-kai/commit/3ccc898c5c2feb2fd4152168d4927659b8b0e950))
+
 ## [0.117.2](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.117.1...stackchan-firmware-v0.117.2) (2026-12-28)
 
 
