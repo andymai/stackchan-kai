@@ -37,6 +37,12 @@ on:
     branches:
       - main
 
+# Two runs at the same time read the tags while the other one creates them,
+# and then the release notes list the full history.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
 permissions:
   contents: write
   pull-requests: write
