@@ -106,6 +106,9 @@ def test_load_settings_accepts_the_languages_of_the_provider(
         ("faster_whisper", "en-US"),
         ("openai", "multi"),
         ("openai", "zu"),
+        ("deepgram", "en-"),
+        ("deepgram", "en-XX"),
+        ("deepgram", "multi-US"),
     ],
 )
 def test_load_settings_refuses_an_unknown_language(

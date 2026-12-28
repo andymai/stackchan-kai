@@ -13,7 +13,10 @@ _WHISPER_LANGUAGES = (
 # https://developers.deepgram.com/docs/models-languages-overview
 _DEEPGRAM_LANGUAGES = (
     f"{_WHISPER_LANGUAGES} multi ab ady ak brx ckb dav dv fy kab kbd kln kmr kok ks ky lg luo mhr "
-    "nr or rw sat taq tn ug ve xh zu"
+    "nr or rw sat taq tn ug ve xh zu af-ZA ar-AE ar-DZ ar-EG ar-IQ ar-IR ar-JO ar-KW ar-LB ar-MA "
+    "ar-PS ar-QA ar-SA ar-SD ar-SY ar-TD ar-TN as-IN cs-CZ da-DK de-AT de-CH de-DE en-AU en-CA "
+    "en-GB en-IE en-IN en-NZ en-US es-419 es-LATAM fr-CA gu-IN hi-Latn is-IS ka-GE kk-KZ ko-KR "
+    "nl-BE pa-IN ps-AF pt-BR pt-PT sv-SE th-TH tr-TR uz-UZ zh-CN zh-HK zh-Hans zh-Hant zh-TW"
 )
 
 
@@ -87,11 +90,9 @@ class Settings(BaseSettings):
 
 
 def _check_stt_language(settings: Settings) -> None:
-    code, known = settings.stt_language, _WHISPER_LANGUAGES
-    if settings.stt_provider == "deepgram":
-        # A region or a script can follow the code, as in `pt-BR`.
-        code, known = code.partition("-")[0], _DEEPGRAM_LANGUAGES
-    if code not in known.split():
+    is_deepgram = settings.stt_provider == "deepgram"
+    known = _DEEPGRAM_LANGUAGES if is_deepgram else _WHISPER_LANGUAGES
+    if settings.stt_language not in known.split():
         raise RuntimeError(
             f"stt_language={settings.stt_language!r} is not a language code of "
             f"stt_provider={settings.stt_provider}. Set it to a lowercase ISO 639-1 code, "

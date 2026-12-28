@@ -230,9 +230,9 @@ not start with an unknown code.
 
 - `faster_whisper`: the default model `base.en` knows only English. For a
   different language, set `stt_model` too, for example to `base`.
-- `deepgram`: a region can follow the code, as in `pt-BR`. The value `multi`
-  selects the multilingual mode. If Deepgram refuses the language for your
-  model, the reply has the error code `stt_failed`.
+- `deepgram`: the language tags of the Deepgram documentation work too, such as
+  `pt-BR`, or `multi` for the multilingual mode. If Deepgram refuses the
+  language for your model, the reply has the error code `stt_failed`.
 
 The language of the reply comes from the persona and from the TTS voice.
 

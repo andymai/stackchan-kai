@@ -10,14 +10,18 @@ class FasterWhisperSTT:
     def __init__(
         self, model_name: str = DEFAULT_MODEL, device: str = "cpu", language: str = "en"
     ) -> None:
-        self._model = WhisperModel(model_name, device=device, compute_type="int8")
         # An English-only model does not raise an error for a different
         # language. It writes a warning and listens for English.
+        wrong_model = RuntimeError(
+            f"The speech model {model_name} does not know stt_language={language}. "
+            "Set stt_model to a multilingual model, for example base."
+        )
+        # The suffix gives the answer before the download of the model.
+        if model_name.endswith(".en") and language != "en":
+            raise wrong_model
+        self._model = WhisperModel(model_name, device=device, compute_type="int8")
         if language not in self._model.supported_languages:
-            raise RuntimeError(
-                f"The speech model {model_name} does not know stt_language={language}. "
-                "Set stt_model to a model without the suffix .en, for example base."
-            )
+            raise wrong_model
         self._language = language
 
     async def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> str:

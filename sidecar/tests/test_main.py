@@ -36,7 +36,7 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeWhisperModel:
         def __init__(self, model_name: str, **_: object) -> None:
             self.model_name = model_name
-            self.supported_languages = ["en"] if model_name.endswith(".en") else ["en", "ja"]
+            self.supported_languages = ["en"] if "english" in model_name else ["en", "ja"]
 
     module = types.ModuleType("faster_whisper")
     module.WhisperModel = FakeWhisperModel  # type: ignore[attr-defined]
@@ -77,9 +77,20 @@ def test_stt_uses_provider_model_unless_configured(provider: str, expected: str)
     assert _model_name(_build_stt(custom)) == "custom-model"
 
 
-def test_english_only_model_refuses_a_different_language() -> None:
+def test_default_model_refuses_a_different_language_before_the_download(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def download(*_: object, **__: object) -> None:
+        raise OSError("no network")
+
+    monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel", download)
     with pytest.raises(RuntimeError, match=r"base\.en does not know stt_language=ja"):
         _build_stt(_settings(stt_language="ja"))
+
+
+def test_english_only_model_with_a_custom_name_refuses_a_different_language() -> None:
+    with pytest.raises(RuntimeError, match="my-english-model does not know stt_language=ja"):
+        _build_stt(_settings(stt_language="ja", stt_model="my-english-model"))
 
 
 @pytest.mark.parametrize(
