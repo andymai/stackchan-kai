@@ -5,7 +5,8 @@ Operator workflow:
 
 1. Set ``behavior.audio_debug_udp_target = "<this-host-ip>:5005"`` in
    ``STACKCHAN.RON`` and reboot the device.
-2. Run ``kws-record --listen-port 5005 --duration 5 --output sample.wav``.
+2. Run ``kws-record --source stackchan.local --listen-port 5005
+   --duration 5 --output sample.wav``.
 3. Speak the wake phrase during the recording window.
 4. Repeat to build a dataset for the eventual training step.
 """
@@ -14,17 +15,27 @@ from __future__ import annotations
 
 import argparse
 import logging
+import socket
 import sys
 from collections.abc import Sequence
 
 from kws_trainer.recorder import (
+    FRAME_BYTES,
     FRAME_SAMPLES,
     SAMPLE_RATE_HZ,
+    local_address_for,
     record,
     write_wav,
 )
 
 _LOG = logging.getLogger("kws_trainer.cli.record")
+
+
+def _ipv4_address(host: str) -> str:
+    try:
+        return socket.gethostbyname(host)
+    except OSError as e:
+        raise argparse.ArgumentTypeError(f"no IPv4 address for {host!r}: {e}") from e
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -34,6 +45,13 @@ def build_parser() -> argparse.ArgumentParser:
             "Capture a fixed-duration WAV from a stackchan-kai device's "
             "audio_debug_udp_target stream."
         ),
+    )
+    p.add_argument(
+        "--source",
+        type=_ipv4_address,
+        required=True,
+        help="IPv4 address or host name of the robot. The recorder refuses "
+        "the packets of each other sender.",
     )
     p.add_argument(
         "--listen-port",
@@ -54,14 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="WAV file to write. 16 kHz mono s16 LE — the format "
         "microWakeWord's training pipeline ingests directly.",
     )
-    # bind 0.0.0.0 by default — operator-facing tool, binding broadly
-    # is the expected behaviour. Pin to a specific IP via --bind-addr
-    # on multi-homed hosts.
     p.add_argument(
         "--bind-addr",
-        default="0.0.0.0",
-        help="Interface to bind. Default 0.0.0.0 listens on every "
-        "interface; pin to a specific IP if your host is multi-homed.",
+        help="Local address to bind. Default: the address of this host on "
+        "the route to --source. Set it if audio_debug_udp_target names a "
+        "different address of this host.",
     )
     p.add_argument(
         "-v",
@@ -81,22 +96,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     _LOG.info(
-        "listening on %s:%d for %.1fs — speak the wake phrase",
-        args.bind_addr,
+        "listening on port %d for the audio of %s for %.1fs — speak the wake phrase",
         args.listen_port,
+        args.source,
         args.duration,
     )
     pcm, stats = record(
         listen_port=args.listen_port,
         duration_seconds=args.duration,
+        source=args.source,
         bind_addr=args.bind_addr,
     )
 
+    if stats.refused_packets > 0:
+        _LOG.warning(
+            "refused %d packet(s) that did not come from %s (senders seen: %s)",
+            stats.refused_packets,
+            args.source,
+            ", ".join(stats.refused_senders),
+        )
+
     if stats.frames_received == 0:
         _LOG.error(
-            "no audio frames received; check that the firmware's "
-            "behavior.audio_debug_udp_target is set to a reachable "
-            "<host>:%d and that no firewall is dropping UDP",
+            "no audio frames received; check that %s is the address of the "
+            "robot, that the firmware's behavior.audio_debug_udp_target is "
+            "%s:%d, and that no firewall is dropping UDP",
+            args.source,
+            args.bind_addr or local_address_for(args.source),
             args.listen_port,
         )
         return 2
@@ -116,9 +142,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if stats.unexpected_payloads > 0:
         _LOG.warning(
-            "dropped %d non-audio UDP payload(s) (sizes seen: %s)",
+            "dropped %d non-audio UDP payload(s) (sizes seen: %s, where %d is each larger size)",
             stats.unexpected_payloads,
             stats.unexpected_sizes,
+            FRAME_BYTES + 1,
         )
 
     write_wav(bytes(pcm), args.output)

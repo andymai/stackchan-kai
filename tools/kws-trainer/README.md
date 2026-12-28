@@ -45,11 +45,16 @@ run `kws-record` to capture WAVs:
 3. On the training host:
 
    ```bash
-   uv run kws-record --listen-port 5005 --duration 5 \
-                     --output samples/positive-001.wav
+   uv run kws-record --source stackchan.local --listen-port 5005 \
+                     --duration 5 --output samples/positive-001.wav
    ```
 
    Speak the wake phrase during the recording window.
+
+   `--source` is the IPv4 address or the host name of the robot. The
+   recorder refuses the packets of each other sender. It listens on the
+   address of the host that the robot can reach. If the target in step 1
+   names a different address of the host, set `--bind-addr` to it.
 
 4. Repeat for ~50 positive samples (wake phrase spoken in different
    tones / distances) and ~200 negative samples (room noise, music,

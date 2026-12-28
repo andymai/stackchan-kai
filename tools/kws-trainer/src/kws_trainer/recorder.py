@@ -6,10 +6,10 @@ ES7210 frame as a raw little-endian ``s16`` UDP datagram, 320 samples
 
 There's no header, no sequence number, no timestamp — the firmware
 trusts UDP frame ordering on a LAN and accepts that occasional drops
-will surface as silent gaps in the recording. The recorder logs each
-unexpected datagram size so a stray packet (mDNS noise, IP-broadcast
-discovery, etc.) is visible rather than silently misinterpreted as
-audio.
+will surface as silent gaps in the recording. The recorder takes only
+the datagrams of the robot that it records, and logs each unexpected
+datagram size so a stray packet is visible rather than silently
+misinterpreted as audio.
 """
 
 from __future__ import annotations
@@ -40,7 +40,8 @@ class RecordingStats:
 
     A non-zero ``unexpected_payloads`` means the receiver got something
     other than a 640-byte audio frame — typically a stray broadcast or
-    a misconfigured peer pointing at this port. A non-zero
+    a misconfigured peer pointing at this port. ``refused_packets``
+    counts the packets of other senders than the robot. A non-zero
     ``elapsed_seconds`` close to the target duration means the firmware
     is keeping up; large discrepancies suggest UDP loss or socket
     backpressure.
@@ -51,6 +52,8 @@ class RecordingStats:
     samples_written: int = 0
     elapsed_seconds: float = 0.0
     unexpected_sizes: list[int] = field(default_factory=list)
+    refused_packets: int = 0
+    refused_senders: list[str] = field(default_factory=list)
 
     @property
     def expected_samples_for_elapsed(self) -> int:
@@ -135,14 +138,25 @@ def silence_pcm(seconds: float) -> bytes:
     return struct.pack(f"<{samples}h", *([0] * samples))
 
 
+def local_address_for(source: str) -> str:
+    """Return the address of this host on the route to ``source``."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        # A connected UDP socket has a local address and sends no packet.
+        probe.connect((source, 9))
+        return str(probe.getsockname()[0])
+
+
 def record(
     *,
     listen_port: int,
     duration_seconds: float,
-    bind_addr: str = "0.0.0.0",
+    source: str,
+    bind_addr: str | None = None,
 ) -> tuple[bytes, RecordingStats]:
     """Listen on ``bind_addr:listen_port`` for ``duration_seconds``,
-    reassemble incoming UDP audio frames, return ``(pcm, stats)``.
+    reassemble the UDP audio frames of ``source`` (an IPv4 address),
+    return ``(pcm, stats)``. Without ``bind_addr``, listen on the
+    address of this host that ``source`` can reach.
 
     Blocking; intended to run from the CLI's main thread. The socket
     timeout is set to a short slice of the remaining window so the
@@ -157,20 +171,22 @@ def record(
     deadline = time.monotonic() + duration_seconds
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind((bind_addr, listen_port))
+        sock.bind((bind_addr or local_address_for(source), listen_port))
         # 100 ms gives us 5 polls per frame's worth of jitter, plenty
         # to detect the wall-clock deadline without dropping bursts.
         sock.settimeout(0.1)
         start = time.monotonic()
         while time.monotonic() < deadline:
             try:
-                # 65535 = max UDP payload. A smaller buffer would
-                # silently truncate any stray oversized datagram to
-                # exactly the buffer size, which would mislead
-                # diagnostics (stats.unexpected_sizes would all read
-                # the buffer size instead of the real payload).
-                payload, _addr = sock.recvfrom(65535)
+                # The extra byte tells a frame from a larger datagram,
+                # which has the size FRAME_BYTES + 1 in the stats.
+                payload, (sender, _port) = sock.recvfrom(FRAME_BYTES + 1)
             except TimeoutError:
+                continue
+            if sender != source:
+                stats.refused_packets += 1
+                if sender not in stats.refused_senders and len(stats.refused_senders) < 16:
+                    stats.refused_senders.append(sender)
                 continue
             accumulate_frame(pcm, payload, stats)
         stats.elapsed_seconds = time.monotonic() - start
