@@ -4,6 +4,18 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_WHISPER_LANGUAGES = (
+    "af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw "
+    "he hi hr ht hu hy id is it ja jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my "
+    "ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt "
+    "uk ur uz vi yi yo yue zh"
+)
+# https://developers.deepgram.com/docs/models-languages-overview
+_DEEPGRAM_LANGUAGES = (
+    f"{_WHISPER_LANGUAGES} multi ab ady ak brx ckb dav dv fy kab kbd kln kmr kok ks ky lg luo mhr "
+    "nr or rw sat taq tn ug ve xh zu"
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -74,6 +86,19 @@ class Settings(BaseSettings):
     companion_enabled: bool = Field(default=True, alias="SIDECAR_COMPANION_ENABLED")
 
 
+def _check_stt_language(settings: Settings) -> None:
+    code, known = settings.stt_language, _WHISPER_LANGUAGES
+    if settings.stt_provider == "deepgram":
+        # A region or a script can follow the code, as in `pt-BR`.
+        code, known = code.partition("-")[0], _DEEPGRAM_LANGUAGES
+    if code not in known.split():
+        raise RuntimeError(
+            f"stt_language={settings.stt_language!r} is not a language code of "
+            f"stt_provider={settings.stt_provider}. Set it to a lowercase ISO 639-1 code, "
+            "for example en, de or ja."
+        )
+
+
 def load_settings() -> Settings:
     settings = Settings()
     if not settings.bearer_token:
@@ -111,4 +136,5 @@ def load_settings() -> Settings:
             "ELEVENLABS_API_KEY is required when tts_provider=elevenlabs. "
             "Set it in .env or the process environment."
         )
+    _check_stt_language(settings)
     return settings

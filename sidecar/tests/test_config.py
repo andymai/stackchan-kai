@@ -1,5 +1,6 @@
 import pytest
 
+from stackchan_sidecar import config
 from stackchan_sidecar.config import load_settings
 
 
@@ -69,3 +70,54 @@ def test_load_settings_requires_deepgram_key_when_deepgram_selected(
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="DEEPGRAM_API_KEY"):
         load_settings()
+
+
+@pytest.fixture
+def stt_environment(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    for name in ("SIDECAR_BEARER_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPGRAM_API_KEY"):
+        monkeypatch.setenv(name, "test")
+    return monkeypatch
+
+
+@pytest.mark.parametrize(
+    ("provider", "language"),
+    [
+        ("faster_whisper", "ja"),
+        ("faster_whisper", "yue"),
+        ("openai", "ja"),
+        ("deepgram", "ja"),
+        ("deepgram", "pt-BR"),
+        ("deepgram", "multi"),
+        ("deepgram", "zu"),
+    ],
+)
+def test_load_settings_accepts_the_languages_of_the_provider(
+    stt_environment: pytest.MonkeyPatch, provider: str, language: str
+) -> None:
+    stt_environment.setenv("STT_PROVIDER", provider)
+    stt_environment.setenv("STT_LANGUAGE", language)
+    assert load_settings().stt_language == language
+
+
+@pytest.mark.parametrize(
+    ("provider", "language"),
+    [
+        *[(p, bad) for p in ("faster_whisper", "openai", "deepgram") for bad in ("jp", "EN", "")],
+        ("faster_whisper", "en-US"),
+        ("openai", "multi"),
+        ("openai", "zu"),
+    ],
+)
+def test_load_settings_refuses_an_unknown_language(
+    stt_environment: pytest.MonkeyPatch, provider: str, language: str
+) -> None:
+    stt_environment.setenv("STT_PROVIDER", provider)
+    stt_environment.setenv("STT_LANGUAGE", language)
+    with pytest.raises(RuntimeError, match=f"stt_language={language!r} .*={provider}"):
+        load_settings()
+
+
+def test_whisper_languages_match_the_library() -> None:
+    from faster_whisper.tokenizer import _LANGUAGE_CODES
+
+    assert set(_LANGUAGE_CODES) == set(config._WHISPER_LANGUAGES.split())

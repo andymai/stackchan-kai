@@ -24,10 +24,10 @@ def _settings(**overrides: object) -> Settings:
 
 
 @pytest.fixture(autouse=True)
-def no_model_in_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_provider_settings_in_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     # The settings accept each variable name in lower case and in upper case.
     for name in list(os.environ):
-        if name.lower() in ("stt_model", "llm_model"):
+        if name.lower() in ("stt_model", "llm_model", "stt_language"):
             monkeypatch.delenv(name)
 
 
@@ -36,6 +36,7 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeWhisperModel:
         def __init__(self, model_name: str, **_: object) -> None:
             self.model_name = model_name
+            self.supported_languages = ["en"] if model_name.endswith(".en") else ["en", "ja"]
 
     module = types.ModuleType("faster_whisper")
     module.WhisperModel = FakeWhisperModel  # type: ignore[attr-defined]
@@ -76,7 +77,15 @@ def test_stt_uses_provider_model_unless_configured(provider: str, expected: str)
     assert _model_name(_build_stt(custom)) == "custom-model"
 
 
-@pytest.mark.parametrize(("configured", "expected"), [({}, "en"), ({"stt_language": "ja"}, "ja")])
+def test_english_only_model_refuses_a_different_language() -> None:
+    with pytest.raises(RuntimeError, match=r"base\.en does not know stt_language=ja"):
+        _build_stt(_settings(stt_language="ja"))
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [({}, "en"), ({"stt_language": "ja", "stt_model": "base"}, "ja")],
+)
 @pytest.mark.parametrize("provider", ["faster_whisper", "openai", "deepgram"])
 async def test_stt_sends_configured_language(
     monkeypatch: pytest.MonkeyPatch, provider: str, configured: dict[str, str], expected: str
