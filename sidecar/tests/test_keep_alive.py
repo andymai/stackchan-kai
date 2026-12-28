@@ -59,9 +59,10 @@ class ProviderServer:
                 {"results": {"channels": [{"alternatives": alternatives}]}}
             ).encode()
         status = b"401 Unauthorized" if step == "wrong key" else b"200 OK"
-        writer.write(b"HTTP/1.1 %b\r\nContent-Length: %d\r\n\r\n%b" % (status, len(answer), answer))
+        size = len(answer) + 1 if step == "cut off" else len(answer)
+        writer.write(b"HTTP/1.1 %b\r\nContent-Length: %d\r\n\r\n%b" % (status, size, answer))
         await writer.drain()
-        return step != "answer, then close"
+        return step not in ("answer, then close", "cut off")
 
 
 @pytest.fixture
@@ -140,6 +141,16 @@ async def test_failure_on_a_new_connection_is_not_sent_again(
     with pytest.raises((httpx.RemoteProtocolError, TTSError)):
         await ask("left")
     assert server.requests == 1
+
+
+async def test_call_is_not_sent_again_after_a_part_of_the_answer(
+    server: ProviderServer, ask: Ask
+) -> None:
+    server.plan.extend(["answer", "cut off"])
+    assert await ask("left") == "left"
+    with pytest.raises((httpx.RemoteProtocolError, TTSError)):
+        await ask("down")
+    assert server.requests == 2
 
 
 @pytest.mark.parametrize("limit", [0.1, 2 * _TIMEOUT_SECONDS])

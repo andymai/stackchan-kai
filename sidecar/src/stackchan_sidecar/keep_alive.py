@@ -28,20 +28,21 @@ class KeepAliveClient:
         )
 
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
-        is_new_connection = False
+        can_send_again = True
 
         async def trace(event: str, _info: object) -> None:
-            nonlocal is_new_connection
-            if event.endswith("connect_tcp.started"):
-                is_new_connection = True
+            nonlocal can_send_again
+            if event.endswith(("connect_tcp.started", "receive_response_headers.complete")):
+                can_send_again = False
 
         try:
             return await self._client.post(url, extensions={"trace": trace}, **kwargs)
         except (httpx.ReadError, httpx.RemoteProtocolError):
-            if is_new_connection:
-                raise
             # The provider can close an idle connection while the next request
-            # is on its way. That request needs a new connection.
+            # is on its way. Only that request needs a new connection. After a
+            # part of the answer, a second request is a second paid call.
+            if not can_send_again:
+                raise
             return await self._client.post(url, **kwargs)
 
     async def aclose(self) -> None:
