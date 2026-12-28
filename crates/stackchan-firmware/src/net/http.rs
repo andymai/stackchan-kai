@@ -152,7 +152,7 @@ use stackchan_core::{Clock as _, RemoteCommand};
 use stackchan_net::http_auth::TokenRule;
 use stackchan_net::http_command::{self as json, JsonError};
 use stackchan_net::http_parse::{
-    ct_eq, find_subsequence, parse_bearer_token, parse_content_length,
+    ct_eq, find_subsequence, header_block, parse_bearer_token, parse_content_length,
 };
 
 use super::respond::{
@@ -369,8 +369,8 @@ async fn serve_one(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
         .ok_or(HttpError::Malformed)?
         + path_start;
     let body_start = header_end + 4;
-    let content_length =
-        parse_content_length(&buf[line_end + 2..header_end]).map_err(|_| HttpError::Malformed)?;
+    let content_length = parse_content_length(header_block(&buf, line_end, header_end))
+        .map_err(|_| HttpError::Malformed)?;
 
     // OTA `POST /firmware/update` is the one route that bypasses
     // the small fixed-body cap — the firmware payload is megabytes
@@ -387,7 +387,7 @@ async fn serve_one(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
         // Hand off to the streaming OTA handler — it copies the
         // body bytes already in `buf` and reads the rest from the
         // socket directly into a heap-allocated Vec.
-        let auth_token = parse_bearer_token(&buf[line_end + 2..header_end]);
+        let auth_token = parse_bearer_token(header_block(&buf, line_end, header_end));
         let already_buffered = filled.saturating_sub(body_start);
         let prefix = if already_buffered > 0 {
             &buf[body_start..body_start + already_buffered]
@@ -418,7 +418,7 @@ async fn serve_one(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
 
     let token_rule = TokenRule::for_route(method, path);
     if token_rule != TokenRule::Open {
-        let provided = parse_bearer_token(&buf[line_end + 2..header_end]);
+        let provided = parse_bearer_token(header_block(&buf, line_end, header_end));
         let snapshot = crate::storage::CONFIG_SNAPSHOT.lock().await;
         // No snapshot (no SD card, or the short time before the boot
         // path loads the config) has the same effect as an empty token.
@@ -443,7 +443,7 @@ async fn serve_one(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
         ("GET", "/state") => write_json(socket, 200, &state_body(snapshot::read())).await,
         ("GET", "/state/stream") => handle_state_stream(socket).await,
         ("GET", "/state/ws") => {
-            handle_state_websocket(socket, &buf[line_end + 2..header_end]).await
+            handle_state_websocket(socket, header_block(&buf, line_end, header_end)).await
         }
         ("GET", "/sensors") => {
             write_json(socket, 200, &sensors_body(snapshot::read_sensors())).await
