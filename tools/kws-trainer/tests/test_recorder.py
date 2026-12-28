@@ -8,16 +8,21 @@ sends frames over a loopback socket.
 
 from __future__ import annotations
 
+import errno
 import io
+import logging
 import socket
 import struct
 import threading
 import time
 import wave
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
+from kws_trainer.cli.record import main
 from kws_trainer.recorder import (
     CHANNELS,
     FRAME_BYTES,
@@ -35,6 +40,28 @@ from kws_trainer.recorder import (
 
 def _frame(value: int = 0) -> bytes:
     return struct.pack(f"<{FRAME_SAMPLES}h", *([value] * FRAME_SAMPLES))
+
+
+@contextmanager
+def _sender(packets: list[tuple[str, bytes]], target: str = "127.0.0.1") -> Iterator[int]:
+    """Send each (sender address, payload) to the free port that this gives."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+
+    def send() -> None:
+        # The recorder needs time to bind the port.
+        time.sleep(0.1)
+        for address, payload in packets:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                s.bind((address, 0))
+                s.sendto(payload, (target, port))
+
+    thread = threading.Thread(target=send, daemon=True)
+    thread.start()
+    yield port
+    thread.join(timeout=1.0)
 
 
 class TestAccumulateFrame:
@@ -183,6 +210,7 @@ class TestRecordIntegration:
         pcm, stats = record(
             listen_port=port,
             duration_seconds=0.5,
+            source="127.0.0.1",
             bind_addr="127.0.0.1",
         )
         t.join(timeout=1.0)
@@ -210,6 +238,7 @@ class TestRecordIntegration:
         pcm, stats = record(
             listen_port=port,
             duration_seconds=0.5,
+            source="127.0.0.1",
             bind_addr="127.0.0.1",
         )
         t.join(timeout=1.0)
@@ -218,6 +247,116 @@ class TestRecordIntegration:
         assert stats.unexpected_payloads == 1
         assert len(pcm) == 2 * FRAME_BYTES
 
+    def test_record_takes_only_the_frames_of_the_source(self) -> None:
+        with _sender([("127.0.0.1", _frame(1)), ("127.0.0.2", _frame(2))]) as port:
+            pcm, stats = record(
+                listen_port=port, duration_seconds=0.5, source="127.0.0.1", bind_addr="127.0.0.1"
+            )
+        assert pcm == _frame(1)
+        assert stats.refused_packets == 1
+        assert stats.refused_senders == ["127.0.0.2"]
+
+    def test_record_reads_no_more_than_one_byte_after_a_frame(self) -> None:
+        with _sender([("127.0.0.1", b"\0" * 60_000), ("127.0.0.1", _frame(1))]) as port:
+            pcm, stats = record(
+                listen_port=port, duration_seconds=0.5, source="127.0.0.1", bind_addr="127.0.0.1"
+            )
+        assert pcm == _frame(1)
+        assert stats.unexpected_sizes == [FRAME_BYTES + 1]
+
+    def test_record_continues_after_the_windows_error_for_a_large_datagram(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Socket(socket.socket):
+            def recvfrom(self, bufsize: int, flags: int = 0) -> tuple[bytes, tuple[str, int]]:
+                payload, sender = super().recvfrom(65_535, flags)
+                if len(payload) > bufsize:
+                    raise OSError(errno.EMSGSIZE, "message too long")
+                return payload, sender
+
+        monkeypatch.setattr("kws_trainer.recorder.socket.socket", Socket)
+        with _sender([("127.0.0.1", b"\0" * 60_000), ("127.0.0.1", _frame(1))]) as port:
+            pcm, stats = record(
+                listen_port=port, duration_seconds=0.5, source="127.0.0.1", bind_addr="127.0.0.1"
+            )
+        assert pcm == _frame(1)
+        assert stats.unexpected_sizes == [FRAME_BYTES + 1]
+
     def test_record_with_zero_duration_rejects(self) -> None:
         with pytest.raises(ValueError, match="duration"):
-            record(listen_port=1, duration_seconds=0)
+            record(listen_port=1, duration_seconds=0, source="127.0.0.1", bind_addr="127.0.0.1")
+
+
+class TestRecordCli:
+    def _args(self, port: int, output: Path) -> list[str]:
+        return ["--listen-port", str(port), "--duration", "0.5", "--output", str(output)]
+
+    def test_writes_the_audio_of_the_source(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.INFO)
+        output = tmp_path / "out.wav"
+        with _sender([("127.0.0.2", _frame(2)), ("127.0.0.1", _frame(1))]) as port:
+            assert main(["--source", "localhost", *self._args(port, output)]) == 0
+        assert f"listening on 127.0.0.1:{port} " in caplog.text
+        with wave.open(str(output), "rb") as r:
+            assert r.readframes(r.getnframes()) == _frame(1)
+
+    def test_names_the_sender_when_the_source_is_wrong(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        output = tmp_path / "out.wav"
+        with _sender([("127.0.0.2", _frame(2))]) as port:
+            args = ["--bind-addr", "0.0.0.0", *self._args(port, output)]
+            assert main(["--source", "127.0.0.1", *args]) == 2
+        assert "senders seen: 127.0.0.2" in caplog.text
+        assert f"target is a reachable <host>:{port}, " in caplog.text
+        assert not output.exists()
+
+    @pytest.mark.parametrize(
+        ("target", "bind_addr"), [("127.0.0.2", "127.0.0.2"), ("127.255.255.255", "0.0.0.0")]
+    )
+    def test_names_the_listen_address_when_the_target_has_a_different_one(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, target: str, bind_addr: str
+    ) -> None:
+        output = tmp_path / "out.wav"
+        with _sender([("127.0.0.1", _frame(1))], target) as port:
+            assert main(["--source", "127.0.0.1", *self._args(port, output)]) == 2
+        assert f"received on 127.0.0.1:{port}; " in caplog.text
+        assert f"target is 127.0.0.1:{port}, " in caplog.text
+        assert "a different address of this host, set --bind-addr to it" in caplog.text
+        assert "a broadcast address, set --bind-addr to 0.0.0.0" in caplog.text
+
+        with _sender([("127.0.0.1", _frame(1))], target) as port:
+            args = ["--bind-addr", bind_addr, *self._args(port, output)]
+            assert main(["--source", "127.0.0.1", *args]) == 0
+
+    def test_reports_other_packets_when_no_audio_arrives(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with _sender([("127.0.0.1", b"\0" * 60_000)]) as port:
+            assert main(["--source", "127.0.0.1", *self._args(port, tmp_path / "out.wav")]) == 2
+        assert "dropped 1 non-audio UDP payload(s)" in caplog.text
+
+    def test_names_a_source_that_the_host_cannot_reach(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Linux refuses a route to the broadcast address without an option.
+        args = self._args(5005, tmp_path / "out.wav")
+        assert main(["--source", "255.255.255.255", *args]) == 2
+        assert "cannot reach --source 255.255.255.255" in caplog.text
+
+    @pytest.mark.parametrize("source", ["", "0.0.0.0", "no-such-robot.invalid"])
+    def test_refuses_a_source_with_no_address(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], source: str
+    ) -> None:
+        with pytest.raises(SystemExit):
+            main(["--source", source, *self._args(5005, tmp_path / "out.wav")])
+        assert f"argument --source: no IPv4 address for {source!r}" in capsys.readouterr().err
+
+    def test_needs_the_address_of_the_robot(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit):
+            main(self._args(5005, tmp_path / "out.wav"))
+        assert "required: --source" in capsys.readouterr().err
