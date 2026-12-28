@@ -237,9 +237,11 @@ in-flight timeouts); permanent classes are not (4xx, parse errors, plain
 `ValueError`). A shared `total_timeout_seconds` deadline caps the whole
 listen call so a slow STT can't starve the LLM.
 
-The connections to Deepgram and ElevenLabs stay open for 60 seconds after a
-call, so the next reply starts sooner. If the provider closes one while a new
-call is on its way, the sidecar sends that call again on a new connection.
+The sidecar uses its connection to Deepgram or ElevenLabs again when the next
+call comes within 60 seconds, so that reply starts sooner. If the provider closes
+the connection while a call is on its way, the sidecar sends the call again on a
+new connection. This second send does not count as an attempt, so it also occurs
+with `stt_max_attempts=1`, and the provider can get the same call two times.
 
 Tunables in `.env` (defaults shown):
 

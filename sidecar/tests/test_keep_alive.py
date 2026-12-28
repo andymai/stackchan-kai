@@ -25,6 +25,7 @@ class ProviderServer:
         self.url = ""
         self.plan: deque[str] = deque()
         self.send_late_answers = asyncio.Event()
+        self.drops_used_connections = False
         self.requests = 0
         self.connections = 0
         self.open_connections = 0
@@ -33,21 +34,24 @@ class ProviderServer:
         self.connections += 1
         self.open_connections += 1
         try:
-            while await self._answer(reader, writer):
-                pass
+            is_used = False
+            while await self._answer(reader, writer, is_used):
+                is_used = True
         except (asyncio.IncompleteReadError, ConnectionError):
             pass
         finally:
             self.open_connections -= 1
             writer.close()
 
-    async def _answer(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
+    async def _answer(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, is_used: bool
+    ) -> bool:
         head = (await reader.readuntil(b"\r\n\r\n")).lower()
         length = int(head.partition(b"content-length:")[2].split(b"\r\n")[0])
         sent = await reader.readexactly(length)
         self.requests += 1
         step = self.plan.popleft() if self.plan else "answer"
-        if step == "drop":
+        if step == "drop" or (is_used and self.drops_used_connections):
             return False
         if step == "late":
             await self.send_late_answers.wait()
@@ -126,11 +130,12 @@ async def test_call_works_after_the_provider_ends_the_last_one(
     assert await ask("down") == "down"
 
 
-async def test_call_works_when_the_provider_closes_the_idle_connection_late(
-    server: ProviderServer, ask: Ask
+@pytest.mark.parametrize("idle_connections", [1, 3])
+async def test_call_works_when_the_provider_closes_idle_connections_late(
+    server: ProviderServer, ask: Ask, idle_connections: int
 ) -> None:
-    server.plan.extend(["answer", "drop"])
-    assert await ask("left") == "left"
+    await asyncio.gather(*[ask("left") for _ in range(idle_connections)])
+    server.drops_used_connections = True
     assert await ask("down") == "down"
 
 

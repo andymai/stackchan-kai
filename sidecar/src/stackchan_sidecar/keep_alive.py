@@ -19,6 +19,7 @@ class HoldsConnection(Protocol):
 
 class KeepAliveClient:
     def __init__(self, *, timeout_seconds: float) -> None:
+        self._timeout_seconds = timeout_seconds
         self._client = httpx.AsyncClient(
             timeout=timeout_seconds,
             limits=httpx.Limits(
@@ -43,7 +44,10 @@ class KeepAliveClient:
             # part of the answer, a second request is a second paid call.
             if not can_send_again:
                 raise
-            return await self._client.post(url, **kwargs)
+            # A separate client, because the provider can close the other idle
+            # connections of this one too.
+            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+                return await client.post(url, **kwargs)
 
     async def aclose(self) -> None:
         await self._client.aclose()
