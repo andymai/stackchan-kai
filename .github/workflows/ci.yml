@@ -18,6 +18,12 @@ on:
       - 'LICENSE-*'
       - '.githooks/**'
 
+# A newer push to a pull request stops the older run. On main, a run that
+# started goes on to its end, and only the newest commit waits after it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 
