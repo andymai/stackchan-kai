@@ -131,7 +131,7 @@ pub static CAMERA_CAPTURE_REQUEST: Signal<CriticalSectionRawMutex, ()> = Signal:
 static CAPTURES_STARTED: AtomicU32 = AtomicU32::new(0);
 
 /// Number of the capture in `/sd/CAPTURE.565`, or `0` when the file is
-/// from an earlier boot.
+/// from an earlier boot or its write failed.
 static CAPTURE_STORED: AtomicU32 = AtomicU32::new(0);
 
 /// Ask the camera task for a still. Returns the number that
@@ -810,6 +810,7 @@ async fn build_tracker_config() -> TrackerConfig {
 /// needs to act on (no SD mounted, SPI/FAT error). Never panics.
 async fn save_capture_to_sd(frame: &[u8], seq: u32) {
     let result = crate::storage::with_storage(|s| {
+        CAPTURE_STORED.store(0, Ordering::Relaxed);
         s.write_capture(frame)
             .inspect(|()| CAPTURE_STORED.store(seq, Ordering::Relaxed))
     })
