@@ -95,7 +95,7 @@ def _check_stt_language(settings: Settings) -> None:
     if settings.stt_language not in known.split():
         raise RuntimeError(
             f"stt_language={settings.stt_language!r} is not a language code of "
-            f"stt_provider={settings.stt_provider}. Set it to a lowercase ISO 639-1 code, "
+            f"stt_provider={settings.stt_provider}. Set it to a Whisper language code, "
             "for example en, de or ja."
         )
 

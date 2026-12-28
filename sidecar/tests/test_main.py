@@ -36,7 +36,11 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeWhisperModel:
         def __init__(self, model_name: str, **_: object) -> None:
             self.model_name = model_name
-            self.supported_languages = ["en"] if "english" in model_name else ["en", "ja"]
+            self.supported_languages = ["en"] if "english" in model_name else ["en", "ja", "yue"]
+            self.hf_tokenizer = self
+
+        def token_to_id(self, token: str) -> int | None:
+            return None if token == "<|yue|>" and "large-v3" not in self.model_name else 1
 
     module = types.ModuleType("faster_whisper")
     module.WhisperModel = FakeWhisperModel  # type: ignore[attr-defined]
@@ -86,6 +90,18 @@ def test_default_model_refuses_a_different_language_before_the_download(
     monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel", download)
     with pytest.raises(RuntimeError, match=r"base\.en does not know stt_language=ja"):
         _build_stt(_settings(stt_language="ja"))
+
+
+@pytest.mark.parametrize("model", ["base", "base.en", "my-english-model"])
+def test_model_that_does_not_know_cantonese_names_a_model_that_does(model: str) -> None:
+    with pytest.raises(RuntimeError, match=f"model {model} .*=yue.*for example large-v3"):
+        _build_stt(_settings(stt_language="yue", stt_model=model))
+
+
+def test_model_with_the_token_for_cantonese_starts() -> None:
+    stt = _build_stt(_settings(stt_language="yue", stt_model="large-v3"))
+
+    assert stt._language == "yue"  # type: ignore[attr-defined]
 
 
 def test_english_only_model_with_a_custom_name_refuses_a_different_language() -> None:

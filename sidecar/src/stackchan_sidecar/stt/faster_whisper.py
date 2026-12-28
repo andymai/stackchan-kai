@@ -12,15 +12,20 @@ class FasterWhisperSTT:
     ) -> None:
         # An English-only model does not raise an error for a different
         # language. It writes a warning and listens for English.
+        # The multilingual models before large-v3 do not know Cantonese.
+        example = "large-v3" if language == "yue" else "base"
         wrong_model = RuntimeError(
             f"The speech model {model_name} does not know stt_language={language}. "
-            "Set stt_model to a multilingual model, for example base."
+            f"Set stt_model to a model that knows it, for example {example}."
         )
         # The suffix gives the answer before the download of the model.
         if model_name.endswith(".en") and language != "en":
             raise wrong_model
         self._model = WhisperModel(model_name, device=device, compute_type="int8")
-        if language not in self._model.supported_languages:
+        # The library gives the same list for each multilingual model, also when
+        # the model has no token for the language.
+        has_token = self._model.hf_tokenizer.token_to_id(f"<|{language}|>") is not None
+        if language not in self._model.supported_languages or not has_token:
             raise wrong_model
         self._language = language
 
