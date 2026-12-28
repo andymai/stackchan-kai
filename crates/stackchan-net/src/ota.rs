@@ -2,34 +2,44 @@
 //!
 //! Defines the byte layout `POST /firmware/update` accepts, a parser
 //! that splits an image into its header, payload, and signature
-//! trailer, and the Ed25519 check against the key baked into the
-//! firmware. Images are signed on the host by `sc-ota` in
+//! trailer, and the two signature checks against the keys baked into
+//! the firmware. Images are signed on the host by `sc-ota` in
 //! `stackchan-sim`; the partition write rides on `esp-hal-ota` in the
 //! firmware.
 //!
 //! ## Layout
 //!
 //! ```text
-//! +--------+---------+---------+--------------------+----------------+
-//! | magic  | version | length  |     payload …      |  signature     |
-//! | 4 B    | 4 B BE  | 4 B BE  |   `length` bytes   |   64 B (Ed25519) |
-//! +--------+---------+---------+--------------------+----------------+
+//! +--------+---------+---------+----------------+---------+--------------------+
+//! | magic  | version | length  |   payload …    | Ed25519 | SLH-DSA-SHA2-128s  |
+//! | 4 B    | 4 B BE  | 4 B BE  | `length` bytes |  64 B   |      7856 B        |
+//! +--------+---------+---------+----------------+---------+--------------------+
 //! ```
 //!
 //! - `magic` — fixed `b"SCFW"` ("Stack-chan firmware"). Catches
 //!   accidentally-uploaded non-OTA blobs (the `/state` JSON, the
 //!   dashboard HTML, etc.) before any signature check runs.
-//! - `version` — image-format version. Currently `1`. The verifier
-//!   rejects unknown versions so a future format bump can land
-//!   without an old firmware silently accepting it.
+//! - `version` — image-format version. Currently `2`. The verifier
+//!   rejects every other version, so an image that carries only an
+//!   Ed25519 signature (version 1) can't skip the second check.
 //! - `length` — payload size in bytes (big-endian u32). Big-endian
 //!   matches the existing AW88298 / RGB565 conventions on this
 //!   target.
 //! - `payload` — the raw `.bin` flashed to the inactive OTA
 //!   partition. Length is bounded by `MAX_OTA_PAYLOAD_BYTES`.
-//! - `signature` — 64-byte Ed25519 signature of `payload`. The
-//!   verifier holds the public key embedded at firmware build time;
-//!   the signing key stays on the operator's host.
+//! - signatures — one Ed25519 and one SLH-DSA (FIPS 205) signature,
+//!   both of `payload`, and both must verify. The verifier holds the
+//!   two public keys embedded at firmware build time; the signing key
+//!   stays on the operator's host.
+//!
+//! ## Why two signatures
+//!
+//! A quantum computer can break Ed25519, and a device in the field
+//! trusts the keys it was built with for as long as it runs. SLH-DSA
+//! rests only on SHA-256, and it needs far less stack to verify than
+//! ML-DSA: about 27 KiB, where the firmware's main stack is under
+//! 90 KiB. Ed25519 stays because it is the older and better-tested of
+//! the two, so an update needs a break of both.
 //!
 //! ## Why a custom format
 //!
@@ -44,8 +54,9 @@
 //!
 //! [`parse_image`] and [`parse_and_verify`] are fully host-testable.
 //! The parsing tests pin every length / magic / version corner case;
-//! the verify tests cover a matching key, a wrong key, a tampered
-//! payload, a tampered signature, and an all-zero public key.
+//! the verify tests cover matching keys, a wrong key and a tampered
+//! signature for each algorithm, a tampered payload, and an all-zero
+//! public key.
 
 /// Magic prefix that identifies an `SCFW` (Stack-chan firmware) OTA
 /// image. Catches accidentally-uploaded non-OTA blobs before any
@@ -55,10 +66,16 @@ pub const OTA_MAGIC: [u8; 4] = *b"SCFW";
 /// Current image-format version. Bumped whenever the layout changes;
 /// the verifier rejects unknown versions so old firmwares can't
 /// silently accept a newer image they wouldn't understand.
-pub const OTA_FORMAT_VERSION: u32 = 1;
+pub const OTA_FORMAT_VERSION: u32 = 2;
 
 /// Length of an Ed25519 signature in bytes.
-pub const OTA_SIGNATURE_LEN: usize = 64;
+const ED25519_SIGNATURE_LEN: usize = 64;
+
+/// Length of an SLH-DSA-SHA2-128s signature in bytes.
+const SLH_DSA_SIGNATURE_LEN: usize = 7856;
+
+/// Length of the signature trailer: Ed25519, then SLH-DSA-SHA2-128s.
+pub const OTA_SIGNATURE_LEN: usize = ED25519_SIGNATURE_LEN + SLH_DSA_SIGNATURE_LEN;
 
 /// Length of the fixed image header: magic (4) + version (4) +
 /// payload-length (4).
@@ -103,10 +120,8 @@ pub enum OtaError {
 
 /// Validated, but not yet signature-verified, OTA image.
 ///
-/// `payload` borrows from the input slice (no allocation for the
-/// MB-scale firmware bytes). The 64-byte `signature` is copied into
-/// the struct so the caller can return / store it without keeping
-/// the input alive.
+/// Both fields borrow from the input slice, so nothing copies the
+/// MB-scale firmware bytes or the 8 KB of signatures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParsedImage<'a> {
     /// The version field from the header. Always equal to
@@ -116,9 +131,10 @@ pub struct ParsedImage<'a> {
     /// The raw firmware bytes that get flashed to the inactive OTA
     /// partition. Length is in `0..=MAX_OTA_PAYLOAD_BYTES`.
     pub payload: &'a [u8],
-    /// The 64-byte Ed25519 signature trailer. Caller verifies this
-    /// against `payload` using the build-embedded public key.
-    pub signature: [u8; OTA_SIGNATURE_LEN],
+    /// The signature trailer: Ed25519, then SLH-DSA-SHA2-128s. Caller
+    /// verifies both against `payload` using the build-embedded public
+    /// keys.
+    pub signature: &'a [u8; OTA_SIGNATURE_LEN],
 }
 
 /// Parse the image framing and return the payload + signature
@@ -151,30 +167,21 @@ pub fn parse_image(bytes: &[u8]) -> Result<ParsedImage<'_>, OtaError> {
     if declared > MAX_OTA_PAYLOAD_BYTES {
         return Err(OtaError::TooLarge(declared));
     }
-    // Bytes after the header but before the signature trailer.
-    let body = &bytes[OTA_HEADER_LEN..];
-    let body_payload_len = body
-        .len()
-        .checked_sub(OTA_SIGNATURE_LEN)
+    let (payload, signature) = bytes[OTA_HEADER_LEN..]
+        .split_last_chunk::<OTA_SIGNATURE_LEN>()
         .ok_or(OtaError::TooShort)?;
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "body_payload_len is bounded by bytes.len() <= u32::MAX in practice; \
+        reason = "payload.len() is bounded by bytes.len() <= u32::MAX in practice; \
                   parsing rejects oversize via TooLarge before this point"
     )]
-    let body_payload_u32 = body_payload_len as u32;
+    let body_payload_u32 = payload.len() as u32;
     if body_payload_u32 != declared {
         return Err(OtaError::LengthMismatch {
             declared,
             actual: body_payload_u32,
         });
     }
-    let payload = &body[..body_payload_len];
-    let sig_slice = &body[body_payload_len..];
-    // 64 bytes is cheap to copy; doing so lets us return an owned
-    // fixed-size array without a fallible `try_into` / `expect`.
-    let mut signature = [0u8; OTA_SIGNATURE_LEN];
-    signature.copy_from_slice(sig_slice);
     Ok(ParsedImage {
         version,
         payload,
@@ -183,7 +190,7 @@ pub fn parse_image(bytes: &[u8]) -> Result<ParsedImage<'_>, OtaError> {
 }
 
 /// Build an OTA image header in-place (caller appends payload +
-/// signature). Returns the 12-byte header.
+/// signatures). Returns the 12-byte header.
 ///
 /// Useful for host-side tooling that wraps a `.bin` into the SCFW
 /// envelope before signing. The firmware never calls this — it only
@@ -202,9 +209,13 @@ pub fn build_header(payload_len: u32) -> [u8; OTA_HEADER_LEN] {
 }
 
 /// Length of an Ed25519 public key in bytes.
-pub const OTA_PUBLIC_KEY_LEN: usize = 32;
+const ED25519_PUBLIC_KEY_LEN: usize = 32;
 
-/// Failure modes for `verify_signature`.
+/// Length of the public keys in bytes: Ed25519 (32), then
+/// SLH-DSA-SHA2-128s (32).
+pub const OTA_PUBLIC_KEY_LEN: usize = 2 * ED25519_PUBLIC_KEY_LEN;
+
+/// Failure modes for `verify_signatures`.
 ///
 /// `MalformedKey` is the only structurally-impossible variant in
 /// production (the firmware's build-time public key is checked
@@ -213,23 +224,24 @@ pub const OTA_PUBLIC_KEY_LEN: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VerifyError {
-    /// Public key bytes didn't decode as an Ed25519 public key
-    /// (e.g. all-zero, or otherwise structurally invalid).
+    /// Public key bytes didn't decode as an Ed25519 or an SLH-DSA
+    /// public key (e.g. all-zero, or otherwise structurally invalid).
     MalformedKey,
-    /// Signature didn't decode as an Ed25519 signature shape.
+    /// A signature didn't decode as its algorithm's signature shape.
     MalformedSignature,
-    /// Cryptographic check failed: the signature is well-formed but
-    /// doesn't match `payload` under `public_key`.
+    /// Cryptographic check failed: a signature is well-formed but
+    /// doesn't match `payload` under its half of `public_key`.
     SignatureMismatch,
 }
 
-/// Verify a parsed OTA image's Ed25519 signature against
-/// `public_key`. Returns `Ok(())` if the signature is valid; the
-/// caller may then commit the payload to the inactive flash slot.
+/// Verify a parsed OTA image's Ed25519 and SLH-DSA signatures against
+/// `public_key`. Returns `Ok(())` only if both are valid; the caller
+/// may then commit the payload to the inactive flash slot.
 ///
-/// The public key is the 32-byte Ed25519 verify key the operator
-/// embeds in the firmware at build time. The matching signing key
-/// stays on the operator's host and never enters the firmware.
+/// The public key is the Ed25519 verify key followed by the SLH-DSA
+/// one, which the operator embeds in the firmware at build time. The
+/// matching signing key stays on the operator's host and never enters
+/// the firmware.
 ///
 /// `pub(crate)` — production callers use [`parse_and_verify`]
 /// instead; the crate-internal split keeps the test surface
@@ -238,15 +250,33 @@ pub enum VerifyError {
 /// # Errors
 ///
 /// See [`VerifyError`].
-pub(crate) fn verify_signature(
+pub(crate) fn verify_signatures(
     image: &ParsedImage<'_>,
     public_key: &[u8; OTA_PUBLIC_KEY_LEN],
 ) -> Result<(), VerifyError> {
-    let pk = ed25519_compact::PublicKey::from_slice(public_key)
+    let (ed25519_key, slh_dsa_key) = public_key.split_at(ED25519_PUBLIC_KEY_LEN);
+    let (ed25519_sig, slh_dsa_sig) = image.signature.split_at(ED25519_SIGNATURE_LEN);
+
+    let key = ed25519_compact::PublicKey::from_slice(ed25519_key)
         .map_err(|_| VerifyError::MalformedKey)?;
-    let sig = ed25519_compact::Signature::from_slice(&image.signature)
+    let sig = ed25519_compact::Signature::from_slice(ed25519_sig)
         .map_err(|_| VerifyError::MalformedSignature)?;
-    pk.verify(image.payload, &sig)
+    key.verify(image.payload, &sig)
+        .map_err(|_| VerifyError::SignatureMismatch)?;
+
+    verify_slh_dsa(image.payload, slh_dsa_key, slh_dsa_sig)
+}
+
+/// The SLH-DSA half of [`verify_signatures`], with an empty context
+/// string. Kept out of line so its 8 KB signature copies aren't on the
+/// stack while Ed25519 runs.
+#[inline(never)]
+fn verify_slh_dsa(payload: &[u8], key: &[u8], signature: &[u8]) -> Result<(), VerifyError> {
+    let key = slh_dsa::VerifyingKey::<slh_dsa::Sha2_128s>::try_from(key)
+        .map_err(|_| VerifyError::MalformedKey)?;
+    let signature = slh_dsa::Signature::<slh_dsa::Sha2_128s>::try_from(signature)
+        .map_err(|_| VerifyError::MalformedSignature)?;
+    key.try_verify_with_context(payload, &[], &signature)
         .map_err(|_| VerifyError::SignatureMismatch)
 }
 
@@ -258,20 +288,20 @@ pub(crate) fn verify_signature(
 ///
 /// [`OtaImageError`] — either a framing problem from
 /// [`parse_image`] or a signature problem from the crate-internal
-/// `verify_signature`.
+/// `verify_signatures`.
 pub fn parse_and_verify<'a>(
     bytes: &'a [u8],
     public_key: &[u8; OTA_PUBLIC_KEY_LEN],
 ) -> Result<&'a [u8], OtaImageError> {
     let image = parse_image(bytes)?;
-    verify_signature(&image, public_key)?;
+    verify_signatures(&image, public_key)?;
     Ok(image.payload)
 }
 
 /// Top-level OTA failure surface.
 ///
 /// Either a framing error from [`parse_image`] or a verification
-/// error from `verify_signature`. Used by [`parse_and_verify`] so
+/// error from `verify_signatures`. Used by [`parse_and_verify`] so
 /// handlers have a single error type to map onto HTTP status codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OtaImageError {
@@ -303,26 +333,26 @@ mod tests {
     use super::*;
     use alloc::vec::Vec;
 
-    /// Build a complete SCFW image: header + payload + signature.
-    fn build_image(payload: &[u8], signature: [u8; 64]) -> Vec<u8> {
+    /// Build a complete SCFW image: header + payload + signatures.
+    fn build_image(payload: &[u8], signature: &[u8; OTA_SIGNATURE_LEN]) -> Vec<u8> {
         let mut out = Vec::new();
         #[allow(clippy::cast_possible_truncation)]
         let len = payload.len() as u32;
         out.extend_from_slice(&build_header(len));
         out.extend_from_slice(payload);
-        out.extend_from_slice(&signature);
+        out.extend_from_slice(signature);
         out
     }
 
     #[test]
     fn parse_round_trips_header_payload_signature() {
         let payload = b"hello firmware";
-        let signature = [0xABu8; 64];
-        let image = build_image(payload, signature);
+        let signature = [0xABu8; OTA_SIGNATURE_LEN];
+        let image = build_image(payload, &signature);
         let parsed = parse_image(&image).expect("valid image should parse");
         assert_eq!(parsed.version, OTA_FORMAT_VERSION);
         assert_eq!(parsed.payload, payload);
-        assert_eq!(parsed.signature, signature);
+        assert_eq!(parsed.signature, &signature);
     }
 
     #[test]
@@ -334,14 +364,14 @@ mod tests {
 
     #[test]
     fn rejects_bad_magic() {
-        let mut image = build_image(b"x", [0u8; 64]);
+        let mut image = build_image(b"x", &[0u8; OTA_SIGNATURE_LEN]);
         image[0] = b'X';
         assert_eq!(parse_image(&image), Err(OtaError::BadMagic));
     }
 
     #[test]
     fn rejects_unknown_version() {
-        let mut image = build_image(b"x", [0u8; 64]);
+        let mut image = build_image(b"x", &[0u8; OTA_SIGNATURE_LEN]);
         // Version field at bytes 4..8.
         image[4..8].copy_from_slice(&999u32.to_be_bytes());
         assert_eq!(parse_image(&image), Err(OtaError::BadVersion(999)));
@@ -371,7 +401,7 @@ mod tests {
         let mut image = Vec::new();
         image.extend_from_slice(&build_header(100));
         image.extend_from_slice(b"short"); // 5-byte "payload"
-        image.extend_from_slice(&[0u8; 64]); // signature
+        image.extend_from_slice(&[0u8; OTA_SIGNATURE_LEN]);
         let err = parse_image(&image).expect_err("should reject mismatch");
         assert!(matches!(err, OtaError::LengthMismatch { .. }));
         if let OtaError::LengthMismatch { declared, actual } = err {
@@ -385,7 +415,7 @@ mod tests {
         // A zero-length payload is a degenerate but well-formed image.
         // The signature still has to verify (downstream); the parser
         // accepts it.
-        let image = build_image(&[], [0u8; 64]);
+        let image = build_image(&[], &[0u8; OTA_SIGNATURE_LEN]);
         let parsed = parse_image(&image).expect("zero-length payload OK");
         assert_eq!(parsed.payload.len(), 0);
     }
@@ -404,84 +434,144 @@ mod tests {
         );
     }
 
-    /// Build a fresh keypair from an in-test seed. ed25519-compact
-    /// derives both keys deterministically, so this gives reproducible
-    /// public-key bytes across machines and CI runs without
-    /// shipping pre-computed bytes that drift if the dep changes.
-    fn fixed_test_keypair() -> ed25519_compact::KeyPair {
-        let seed = ed25519_compact::Seed::from_slice(&[7u8; 32]).expect("seed length is 32");
-        ed25519_compact::KeyPair::from_seed(seed)
+    /// Signing keys derived from an in-test seed. Both crates derive
+    /// deterministically, so this gives reproducible public-key bytes
+    /// across machines and CI runs without shipping pre-computed bytes
+    /// that drift if a dep changes.
+    struct TestKeys {
+        ed25519: ed25519_compact::KeyPair,
+        slh_dsa: slh_dsa::SigningKey<slh_dsa::Sha2_128s>,
     }
 
-    /// Wrap a payload into a signed SCFW image using the test keypair.
-    fn sign_image(payload: &[u8]) -> (Vec<u8>, [u8; OTA_PUBLIC_KEY_LEN]) {
-        let kp = fixed_test_keypair();
-        let sig = kp.sk.sign(payload, None);
-        let mut sig_bytes = [0u8; OTA_SIGNATURE_LEN];
-        sig_bytes.copy_from_slice(sig.as_ref());
-        let image = build_image(payload, sig_bytes);
-        let mut pk_bytes = [0u8; OTA_PUBLIC_KEY_LEN];
-        pk_bytes.copy_from_slice(kp.pk.as_ref());
-        (image, pk_bytes)
+    impl TestKeys {
+        fn new(seed: u8) -> Self {
+            let ed25519_seed =
+                ed25519_compact::Seed::from_slice(&[seed; 32]).expect("seed length is 32");
+            Self {
+                ed25519: ed25519_compact::KeyPair::from_seed(ed25519_seed),
+                slh_dsa: slh_dsa::SigningKey::slh_keygen_internal(
+                    &[seed; 16],
+                    &[seed.wrapping_add(1); 16],
+                    &[seed.wrapping_add(2); 16],
+                ),
+            }
+        }
+
+        fn public(&self) -> [u8; OTA_PUBLIC_KEY_LEN] {
+            let slh_dsa: &slh_dsa::VerifyingKey<_> = self.slh_dsa.as_ref();
+            let mut out = [0u8; OTA_PUBLIC_KEY_LEN];
+            out[..ED25519_PUBLIC_KEY_LEN].copy_from_slice(self.ed25519.pk.as_ref());
+            out[ED25519_PUBLIC_KEY_LEN..].copy_from_slice(&slh_dsa.to_bytes());
+            out
+        }
+
+        fn sign(&self, payload: &[u8]) -> Vec<u8> {
+            let slh_dsa = self
+                .slh_dsa
+                .try_sign_with_context(payload, &[], None)
+                .expect("empty context is valid");
+            let mut signature = [0u8; OTA_SIGNATURE_LEN];
+            signature[..ED25519_SIGNATURE_LEN]
+                .copy_from_slice(self.ed25519.sk.sign(payload, None).as_ref());
+            signature[ED25519_SIGNATURE_LEN..].copy_from_slice(&slh_dsa.to_bytes());
+            build_image(payload, &signature)
+        }
     }
+
+    const MISMATCH: OtaImageError = OtaImageError::Verify(VerifyError::SignatureMismatch);
 
     #[test]
-    fn verify_accepts_signature_from_matching_key() {
-        let (image, pk) = sign_image(b"firmware bytes here");
-        let payload = parse_and_verify(&image, &pk).expect("valid image + key");
-        assert_eq!(payload, b"firmware bytes here");
-    }
-
-    #[test]
-    fn verify_rejects_signature_under_wrong_key() {
-        let (image, _correct_pk) = sign_image(b"firmware");
-        let other_kp = ed25519_compact::KeyPair::from_seed(
-            ed25519_compact::Seed::from_slice(&[42u8; 32]).expect("seed length is 32"),
+    fn verify_accepts_signatures_from_matching_keys() {
+        let keys = TestKeys::new(7);
+        let image = keys.sign(b"firmware bytes here");
+        assert_eq!(
+            parse_and_verify(&image, &keys.public()),
+            Ok(&b"firmware bytes here"[..])
         );
-        let mut wrong_pk = [0u8; OTA_PUBLIC_KEY_LEN];
-        wrong_pk.copy_from_slice(other_kp.pk.as_ref());
-        let err = parse_and_verify(&image, &wrong_pk).expect_err("wrong key");
-        assert_eq!(err, OtaImageError::Verify(VerifyError::SignatureMismatch));
+    }
+
+    #[test]
+    fn verify_needs_both_keys_to_match() {
+        let keys = TestKeys::new(7);
+        let image = keys.sign(b"firmware");
+        let other = TestKeys::new(42).public();
+        for half in [
+            0..ED25519_PUBLIC_KEY_LEN,
+            ED25519_PUBLIC_KEY_LEN..OTA_PUBLIC_KEY_LEN,
+        ] {
+            let mut mixed = keys.public();
+            mixed[half.clone()].copy_from_slice(&other[half]);
+            assert_eq!(parse_and_verify(&image, &mixed), Err(MISMATCH));
+        }
     }
 
     #[test]
     fn verify_rejects_tampered_payload() {
-        let (mut image, pk) = sign_image(b"firmware bytes here");
-        // Flip a byte inside the payload (between header at 0..12
-        // and signature at len-64..).
-        let payload_offset = OTA_HEADER_LEN + 4;
-        image[payload_offset] ^= 0xFF;
-        let err = parse_and_verify(&image, &pk).expect_err("tampered payload");
-        assert_eq!(err, OtaImageError::Verify(VerifyError::SignatureMismatch));
+        let keys = TestKeys::new(7);
+        let mut image = keys.sign(b"firmware bytes here");
+        image[OTA_HEADER_LEN + 4] ^= 0xFF;
+        assert_eq!(parse_and_verify(&image, &keys.public()), Err(MISMATCH));
+    }
+
+    /// The Ed25519 signature alone must never be enough: with it intact,
+    /// a flipped bit anywhere in the SLH-DSA part rejects the image.
+    #[test]
+    fn verify_rejects_a_tampered_slh_dsa_signature() {
+        let keys = TestKeys::new(7);
+        let image = keys.sign(b"firmware");
+        let start = image.len() - SLH_DSA_SIGNATURE_LEN;
+        for offset in [start, start + SLH_DSA_SIGNATURE_LEN / 2, image.len() - 1] {
+            let mut image = image.clone();
+            image[offset] ^= 0x01;
+            assert_eq!(parse_and_verify(&image, &keys.public()), Err(MISMATCH));
+        }
     }
 
     #[test]
-    fn verify_rejects_tampered_signature() {
-        let (mut image, pk) = sign_image(b"firmware");
-        let len = image.len();
-        // Flip a byte in the signature trailer (last 64 bytes).
-        image[len - 1] ^= 0xFF;
-        let err = parse_and_verify(&image, &pk).expect_err("tampered signature");
+    fn verify_rejects_a_tampered_ed25519_signature() {
+        let keys = TestKeys::new(7);
+        let mut image = keys.sign(b"firmware");
+        let last = image.len() - SLH_DSA_SIGNATURE_LEN - 1;
+        image[last] ^= 0xFF;
         // ed25519-compact may surface either a malformed-signature
         // shape error or a signature-mismatch depending on which bit
         // flipped — both are acceptable rejection paths.
         assert!(matches!(
-            err,
-            OtaImageError::Verify(VerifyError::SignatureMismatch | VerifyError::MalformedSignature)
+            parse_and_verify(&image, &keys.public()),
+            Err(OtaImageError::Verify(
+                VerifyError::SignatureMismatch | VerifyError::MalformedSignature
+            ))
         ));
     }
 
     #[test]
+    fn rejects_a_version_1_image() {
+        let keys = TestKeys::new(7);
+        let payload = b"firmware";
+        let mut image = build_image(payload, &[0u8; OTA_SIGNATURE_LEN]);
+        image[4..8].copy_from_slice(&1u32.to_be_bytes());
+        image.truncate(OTA_HEADER_LEN + payload.len());
+        image.extend_from_slice(keys.ed25519.sk.sign(payload, None).as_ref());
+        assert!(parse_and_verify(&image, &keys.public()).is_err());
+
+        image.resize(OTA_HEADER_LEN + payload.len() + OTA_SIGNATURE_LEN, 0);
+        assert_eq!(
+            parse_and_verify(&image, &keys.public()),
+            Err(OtaImageError::Framing(OtaError::BadVersion(1)))
+        );
+    }
+
+    #[test]
     fn verify_rejects_all_zero_public_key() {
-        let (image, _pk) = sign_image(b"firmware");
-        let zero_pk = [0u8; OTA_PUBLIC_KEY_LEN];
-        let err = parse_and_verify(&image, &zero_pk).expect_err("zero key");
+        let image = TestKeys::new(7).sign(b"firmware");
         // ed25519-compact accepts the all-zero point as structurally
         // valid but the signature won't verify under it. Either
         // rejection path is acceptable.
         assert!(matches!(
-            err,
-            OtaImageError::Verify(VerifyError::MalformedKey | VerifyError::SignatureMismatch)
+            parse_and_verify(&image, &[0u8; OTA_PUBLIC_KEY_LEN]),
+            Err(OtaImageError::Verify(
+                VerifyError::MalformedKey | VerifyError::SignatureMismatch
+            ))
         ));
     }
 }
