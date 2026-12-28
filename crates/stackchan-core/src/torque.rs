@@ -24,7 +24,8 @@ pub enum TorqueStep {
 ///
 /// The gate asks for a torque change on every tick until the caller
 /// reports it with [`Self::set_holding`], so a failed bus write gets a
-/// retry on the next tick.
+/// retry on the next tick. The idle window starts again on each request
+/// to enable torque, so the saver does not end the retries.
 #[derive(Debug, Clone, Copy)]
 pub struct TorqueGate {
     /// Idle window before the saver releases torque. `0` turns the
@@ -34,7 +35,8 @@ pub struct TorqueGate {
     holding: bool,
     /// Pose seen on the previous tick.
     last_pose: Pose,
-    /// Last tick with a pose change or with sleep mode on.
+    /// Last tick with a pose change, with sleep mode on, or with a
+    /// request to enable torque.
     last_active_at: Instant,
 }
 
@@ -61,7 +63,10 @@ impl TorqueGate {
         let hold = !sleeping && !idle;
         match (hold, self.holding) {
             (true, true) => TorqueStep::Command,
-            (true, false) => TorqueStep::Enable,
+            (true, false) => {
+                self.last_active_at = now;
+                TorqueStep::Enable
+            }
             (false, true) => TorqueStep::Release,
             (false, false) => TorqueStep::Limp,
         }
@@ -130,6 +135,25 @@ mod tests {
     }
 
     #[test]
+    fn failed_enable_is_retried_after_the_idle_window() {
+        let mut gate = TorqueGate::new(100, at(0));
+        assert_eq!(drive(&mut gate, UP, false, 20), TorqueStep::Command);
+        assert_eq!(drive(&mut gate, UP, false, 120), TorqueStep::Release);
+        for ms in (140..=1_000).step_by(20) {
+            assert_eq!(gate.step(Pose::NEUTRAL, false, at(ms)), TorqueStep::Enable);
+        }
+        gate.set_holding(true);
+        assert_eq!(
+            drive(&mut gate, Pose::NEUTRAL, false, 1_020),
+            TorqueStep::Command
+        );
+        assert_eq!(
+            drive(&mut gate, Pose::NEUTRAL, false, 1_100),
+            TorqueStep::Release
+        );
+    }
+
+    #[test]
     fn idle_saver_releases_torque_until_the_pose_changes() {
         let mut gate = TorqueGate::new(1_000, at(0));
         assert_eq!(drive(&mut gate, UP, false, 100), TorqueStep::Command);
@@ -162,7 +186,7 @@ mod tests {
         assert_eq!(drive(&mut gate, UP, false, 2_000), TorqueStep::Release);
         assert_eq!(drive(&mut gate, UP, true, 5_000), TorqueStep::Limp);
         assert_eq!(drive(&mut gate, UP, false, 5_020), TorqueStep::Enable);
-        assert_eq!(drive(&mut gate, UP, false, 5_999), TorqueStep::Command);
-        assert_eq!(drive(&mut gate, UP, false, 6_000), TorqueStep::Release);
+        assert_eq!(drive(&mut gate, UP, false, 6_019), TorqueStep::Command);
+        assert_eq!(drive(&mut gate, UP, false, 6_020), TorqueStep::Release);
     }
 }
