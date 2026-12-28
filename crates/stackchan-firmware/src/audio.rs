@@ -924,11 +924,12 @@ async fn run_rms_loop<BUFFER>(
                 byte_carry = None;
                 // Discard the in-flight frame: continuing to fill it
                 // after a DMA gap would splice pre- and post-gap
-                // samples into a single AudioFrame with no sequence
-                // discontinuity for the consumer to detect. Drop the
-                // partial frame on the floor instead — the next frame
-                // boundary lines up with the resync.
+                // samples into a single AudioFrame. Drop the partial
+                // frame on the floor instead — the next frame boundary
+                // lines up with the resync, and the skipped sequence
+                // number shows the gap to the consumer.
                 frame_pos = 0;
+                frame_sequence = frame_sequence.wrapping_add(1);
                 Timer::after(Duration::from_millis(10)).await;
                 continue;
             }
@@ -1036,6 +1037,14 @@ fn accumulate(sum_sq: &mut f32, count: &mut u32, sample: i16) {
 /// overhead is amortised.
 const TX_FILL_CHUNK: usize = 256;
 
+/// Whether sleep mode drops audio at `priority`.
+///
+/// The gate sits in the TX feeder because the sidecar and VOICEVOX
+/// clients queue their audio without [`try_dispatch_utterance`].
+fn silenced_by_sleep(priority: Priority) -> bool {
+    !priority.plays_in_sleep() && crate::sleep::is_sleeping()
+}
+
 /// Iterator-style adapter that pulls samples one at a time from a
 /// chain of [`SpeechSlot`]s, refilling its internal buffer from the
 /// current source's [`AudioSource::fill`] as needed and pulling fresh
@@ -1044,7 +1053,8 @@ const TX_FILL_CHUNK: usize = 256;
 /// Owns the in-flight [`SpeechSlot`] so it can update
 /// [`AUDIO_TX_CURRENT_PRIORITY`] whenever the active source changes,
 /// and observes [`AUDIO_TX_PREEMPT`] each call to drop the active
-/// source on a preempting utterance.
+/// source on a preempting utterance. In sleep mode it drops the active
+/// source and each queued slot below [`Priority::Critical`].
 struct TxSampler {
     /// Slot whose source is currently being drained, if any.
     current: Option<SpeechSlot>,
@@ -1112,6 +1122,13 @@ impl TxSampler {
             self.drop_active();
         }
         for _ in 0..4 {
+            if self
+                .current
+                .as_ref()
+                .is_some_and(|slot| silenced_by_sleep(slot.priority))
+            {
+                self.drop_active();
+            }
             if let Some(slot) = self.current.as_mut() {
                 let n = slot.source.fill(&mut self.buf);
                 if n > 0 {

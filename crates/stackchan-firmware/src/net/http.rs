@@ -845,6 +845,14 @@ async fn handle_put_settings(socket: &mut TcpSocket<'_>, body: &str) -> Result<(
     // and token so a dashboard form that submits unchanged secrets
     // doesn't clobber them.
     let new_config = stackchan_net::merge_settings_with_current(parsed_config, &snapshot_for_merge);
+    if let Err(e) = stackchan_net::config::validate_for_disk(&new_config) {
+        defmt::warn!(
+            "http: PUT /settings rejected after merge ({})",
+            defmt::Debug2Format(&e)
+        );
+        let body = format!("invalid settings: {e:?}\n");
+        return write_text(socket, 400, &body).await;
+    }
     let write_result =
         crate::storage::with_storage(|storage| storage.write_config(&new_config)).await;
     match write_result {
@@ -1293,7 +1301,7 @@ async fn handle_post_crash_clear(socket: &mut TcpSocket<'_>) -> Result<(), HttpE
 }
 
 /// `POST /sleep` — empty body. Drops eyes shut, head limp, LED ring
-/// dark, audio TX paused. Wake via `POST /wake`, MCP `wake`, any
+/// dark, no sound. Wake via `POST /wake`, MCP `wake`, any
 /// touch (`FT6336U` or `Si12T` body pads), or `AXP2101` short-press.
 async fn handle_post_sleep(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
     crate::sleep::SLEEP_SIGNAL.signal(crate::sleep::SleepState::Sleeping);

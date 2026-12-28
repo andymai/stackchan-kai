@@ -26,7 +26,7 @@ use alloc::sync::Arc;
 
 extern crate alloc;
 
-use stackchan_core::modifiers::DancePlayer;
+use stackchan_core::modifiers::{DancePlayer, DecoratorFromEmotion};
 use stackchan_core::{Decorator, Director, Emotion, Entity, Instant};
 use stackchan_net::dance::parse_dance;
 
@@ -116,6 +116,40 @@ fn script_completion_clears_overrides() {
     run_through(&mut director, &mut entity, TICK_MS, 5_000);
     assert_eq!(entity.led_override, None);
     assert!(entity.face.decorator.is_none());
+}
+
+#[test]
+fn replacing_script_releases_only_what_the_old_script_wrote() {
+    let decorated =
+        parse_dance(r#"{"keyframes":[{"at_ms":0,"decorator":"heart","r":255,"g":0,"b":0}]}"#)
+            .unwrap();
+    let plain = Arc::new(parse_dance(r#"{"keyframes":[{"at_ms":0,"pan_deg":5.0}]}"#).unwrap());
+
+    // The second case turns angry in the frame that replaces the script.
+    for (emotion, expected) in [
+        (Emotion::Neutral, None),
+        (Emotion::Angry, Some(Decorator::Angry)),
+    ] {
+        let mut entity = Entity::default();
+        let mut trigger = DecoratorFromEmotion::new();
+        let mut player = DancePlayer::new();
+        let mut director = Director::new();
+        director.add_modifier(&mut trigger).unwrap();
+        director.add_modifier(&mut player).unwrap();
+
+        entity.input.dance_script = Some(Arc::new(decorated.clone()));
+        run_through(&mut director, &mut entity, 0, 100);
+        assert_eq!(
+            entity.face.decorator.map(|d| d.kind),
+            Some(Decorator::Heart)
+        );
+
+        entity.input.dance_script = Some(plain.clone());
+        entity.mind.affect.emotion = emotion;
+        director.run(&mut entity, Instant::from_millis(132));
+        assert_eq!(entity.face.decorator.map(|d| d.kind), expected);
+        assert_eq!(entity.led_override, None);
+    }
 }
 
 #[test]

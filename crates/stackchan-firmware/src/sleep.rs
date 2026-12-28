@@ -3,14 +3,14 @@
 //! Distinct from [`stackchan_core::Dormancy`] — the latter is the
 //! autonomous idle state that flips on activity-timeout and quiets a
 //! handful of motion modifiers. Sleep mode is a stronger,
-//! operator-driven hand-off: eyes shut, head limp, LED ring dark,
-//! audio TX queue paused. Wake is any touch, body-touch, or explicit
-//! HTTP / MCP `wake` command.
+//! operator-driven hand-off: eyes shut, head limp, LED ring dark, no
+//! sound below `Priority::Critical`. Wake is any touch, body-touch, or
+//! explicit HTTP / MCP `wake` command.
 //!
 //! ## Why firmware-side, not in `stackchan-core`
 //!
-//! Sleep is observable through hardware-task gating (head task skips
-//! `set_pose`, LED task drops the ring to off, render task overrides
+//! Sleep is observable through hardware-task gating (head task releases
+//! servo torque, LED task drops the ring to off, render task overrides
 //! the face geometry to closed-eyes) — every consumer is on the
 //! firmware side. Pulling this into the `Mind` modifier graph would
 //! force the simulator + every host-test rig to know about a
@@ -30,8 +30,9 @@ pub enum SleepState {
     #[default]
     Awake,
     /// Operator commanded sleep. The render task forces eyes shut +
-    /// mouth flat, the head task skips `set_pose`, the LED task
-    /// drops the ring to off, the audio TX queue is paused.
+    /// mouth flat, the head task releases servo torque, the LED task
+    /// drops the ring to off, the audio TX feeder drops sound below
+    /// `Priority::Critical`.
     Sleeping,
 }
 

@@ -53,6 +53,7 @@ pub mod palette;
 pub mod perception;
 pub mod skill;
 pub mod skills;
+pub mod torque;
 pub mod voice;
 
 pub use bubble::BubbleState;
@@ -87,6 +88,7 @@ pub use perception::{
     TargetCandidate, TrackingMotion, TrackingObservation,
 };
 pub use skill::{Skill, SkillStatus};
+pub use torque::{TorqueGate, TorqueStep};
 pub use voice::{
     ChirpKind, ContentRef, Locale, PhraseId, Priority, SpeechContent, SpeechStyle, Utterance,
     VocalStyle, Voice,

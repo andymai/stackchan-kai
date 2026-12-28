@@ -764,9 +764,10 @@ pub fn validate(config: &Config) -> Result<(), ConfigError> {
 /// firmware would try to associate Wi-Fi with PSK = `"***"` and the
 /// only signal would be `WPA: wrong-password` deep in the auth log.
 ///
-/// Use this from any disk-loading path; the HTTP-PUT pipeline must
-/// keep using [`validate`] (lenient) so a dashboard form that
-/// re-submits the redacted body still works.
+/// Use this from any disk-loading path. The HTTP-PUT pipeline parses
+/// with [`validate`] (lenient) so a dashboard form that re-submits the
+/// redacted body still works, then runs this gate on the merged config:
+/// a file that fails it makes the next boot fall back to defaults.
 ///
 /// # Errors
 ///
@@ -909,8 +910,9 @@ fn validate_esp_now(c: &EspNowConfig) -> Result<(), ConfigError> {
     // Encrypted-static-peer requires both PMK + LMK. Pinning here so
     // an inconsistent triple (peer_mac + pmk set, lmk left blank)
     // can't drop the firmware into a silent unencrypted-unicast
-    // fallback.
-    if !c.peer_mac.is_empty() && !is_redacted_or_empty(&c.pmk_hex) && c.lmk_hex.is_empty() {
+    // fallback. A redacted PMK stands for a stored key, so it counts as
+    // set.
+    if !c.peer_mac.is_empty() && !c.pmk_hex.is_empty() && c.lmk_hex.is_empty() {
         return Err(ConfigError::InvalidEspNowKey("lmk_hex"));
     }
     if let Some(ch) = c.channel

@@ -161,6 +161,15 @@ pub enum Priority {
     Critical = 3,
 }
 
+impl Priority {
+    /// Whether audio at this priority plays while the avatar is in sleep
+    /// mode.
+    #[must_use]
+    pub const fn plays_in_sleep(self) -> bool {
+        matches!(self, Self::Critical)
+    }
+}
+
 /// Opaque handle to dynamic speech content registered out-of-band.
 ///
 /// Core stays alloc-free; cloud / on-device backends that produce
@@ -322,6 +331,14 @@ mod tests {
         assert!(Priority::Critical > Priority::Important);
         assert!(Priority::Important > Priority::Normal);
         assert!(Priority::Normal > Priority::Background);
+    }
+
+    #[test]
+    fn only_critical_audio_plays_in_sleep() {
+        for priority in [Priority::Background, Priority::Normal, Priority::Important] {
+            assert!(!priority.plays_in_sleep(), "{priority:?}");
+        }
+        assert!(Priority::Critical.plays_in_sleep());
     }
 
     #[test]

@@ -1,6 +1,9 @@
 //! `SNTPv4` client task: queries one of `time.sntp_servers` on every
 //! Wi-Fi link-up, decodes the transmit-timestamp seconds, and writes
-//! the result into the BM8563 RTC. Re-syncs hourly.
+//! the result into the BM8563 RTC.
+//!
+//! Re-syncs hourly while the link stays up, and sooner after a failed
+//! sync.
 //!
 //! No external SNTP crate — the wire format is small (48 bytes per
 //! direction, fixed layout per RFC 4330) and a hand-rolled
@@ -8,29 +11,26 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::SocketAddrV4;
 
 use bm8563::{Bm8563, DateTime};
+use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
 use embassy_net::dns::DnsQueryType;
-use embassy_net::udp::{PacketMetadata, UdpSocket};
+use embassy_net::udp::{PacketMetadata, RecvError, UdpSocket};
 use embassy_time::{Duration, Timer, with_timeout};
 use embedded_hal_async::i2c::I2c as AsyncI2c;
+use esp_hal::rng::Rng;
+use stackchan_net::sntp::{PACKET_LEN, Query, ReplyError, next_sync_delay_secs};
 
 use super::wifi::{WIFI_LINK_WATCH, WifiLinkState};
 
-/// SNTP / NTP epoch is 1900-01-01; Unix is 1970-01-01. Difference in
-/// seconds — used to fold the transmit-timestamp seconds field into a
-/// `u32` Unix timestamp suitable for `unix_to_datetime`.
-const NTP_TO_UNIX_EPOCH_DELTA: u32 = 2_208_988_800;
+/// UDP port that SNTP servers listen on and reply from.
+const NTP_PORT: u16 = 123;
 
 /// Per-server timeout. Each candidate gets this long to answer before
 /// we move on to the next entry in `time.sntp_servers`.
 const PER_SERVER_TIMEOUT_SECS: u64 = 5;
-
-/// Re-sync cadence after a successful sync. Hourly is enough — the
-/// BM8563's stock crystal drifts <30 s/day. Re-syncs also fire on every
-/// `WIFI_LINK_WATCH::Connected` transition (handled by the outer loop).
-const RESYNC_INTERVAL_SECS: u64 = 3_600;
 
 /// Concrete shared-I²C handle the firmware threads through every async
 /// I²C consumer. Mirrors the alias `board::SharedI2c` but local to the
@@ -77,40 +77,44 @@ pub async fn sntp_task(stack: Stack<'static>, rtc_bus: SharedI2cBus, servers: Ve
         );
     }
 
-    // Seed with the current value (or wait for the first publish);
-    // every subsequent iteration waits on `.changed()` for the next
-    // transition, matching the original "sync once per link cycle"
-    // design.
+    // Seed with the current value (or wait for the first publish).
     let mut state = link.get().await;
+    let mut failures: u32 = 0;
     loop {
-        if matches!(state, WifiLinkState::Connected) {
-            // Give DHCP a moment to settle once the link is up.
-            // Without an assigned address the UDP socket can't
-            // route the request.
-            Timer::after(Duration::from_secs(1)).await;
-
-            let mut socket =
-                UdpSocket::new(stack, &mut rx_meta, &mut rx_buf, &mut tx_meta, &mut tx_buf);
-            match socket.bind(0) {
-                Ok(()) => {
-                    let synced = try_sync_once(&stack, &socket, &servers, &mut rtc).await;
-                    socket.close();
-                    if synced {
-                        sleep_until_resync().await;
-                    } else {
-                        // No server answered — back off briefly
-                        // before the next attempt rather than
-                        // busy-looping the link signal.
-                        Timer::after(Duration::from_secs(30)).await;
-                    }
-                }
-                Err(e) => {
-                    defmt::warn!("sntp: bind failed ({:?})", e);
-                    sleep_until_resync().await;
-                }
-            }
+        if !matches!(state, WifiLinkState::Connected) {
+            state = link.changed().await;
+            failures = 0;
+            continue;
         }
-        state = link.changed().await;
+
+        // Give DHCP a moment to settle once the link is up.
+        // Without an assigned address the UDP socket can't
+        // route the request.
+        Timer::after(Duration::from_secs(1)).await;
+
+        let mut socket =
+            UdpSocket::new(stack, &mut rx_meta, &mut rx_buf, &mut tx_meta, &mut tx_buf);
+        let synced = match socket.bind(0) {
+            Ok(()) => try_sync_once(&stack, &socket, &servers, &mut rtc).await,
+            Err(e) => {
+                defmt::warn!("sntp: bind failed ({:?})", e);
+                false
+            }
+        };
+        socket.close();
+        failures = if synced {
+            0
+        } else {
+            failures.saturating_add(1)
+        };
+
+        let delay_secs = next_sync_delay_secs(failures);
+        defmt::debug!("sntp: next sync in {=u32} s", delay_secs);
+        let timer = Timer::after(Duration::from_secs(u64::from(delay_secs)));
+        if let Either::Second(next) = select(timer, link.changed()).await {
+            state = next;
+            failures = 0;
+        }
     }
 }
 
@@ -127,23 +131,21 @@ async fn try_sync_once<B: AsyncI2c>(
         let Some(target) = resolve(stack, server).await else {
             continue;
         };
-        let endpoint = embassy_net::IpEndpoint::new(target.into(), 123);
+        let endpoint = embassy_net::IpEndpoint::new(target.into(), NTP_PORT);
 
-        let request = build_sntp_request();
-        if let Err(e) = socket.send_to(&request, endpoint).await {
+        let query = Query::new(SocketAddrV4::new(target, NTP_PORT), random_nonce());
+        if let Err(e) = socket.send_to(&query.request(), endpoint).await {
             defmt::warn!("sntp: send to {=str} failed ({:?})", server.as_str(), e);
             continue;
         }
 
-        let mut buf = [0u8; 48];
         match with_timeout(
             Duration::from_secs(PER_SERVER_TIMEOUT_SECS),
-            socket.recv_from(&mut buf),
+            receive_answer(socket, &query),
         )
         .await
         {
-            Ok(Ok((n, _))) if n >= 48 => {
-                let unix_secs = decode_transmit_timestamp(&buf);
+            Ok(Ok(unix_secs)) => {
                 let dt = unix_to_datetime(unix_secs);
                 match rtc.write_datetime(dt).await {
                     Ok(()) => {
@@ -164,8 +166,11 @@ async fn try_sync_once<B: AsyncI2c>(
                     }
                 }
             }
-            Ok(Ok(_)) => defmt::warn!("sntp: short reply from {=str}", server.as_str()),
-            Ok(Err(e)) => defmt::warn!("sntp: recv from {=str} ({:?})", server.as_str(), e),
+            Ok(Err(e)) => defmt::warn!(
+                "sntp: unusable reply from {=str} ({})",
+                server.as_str(),
+                defmt::Debug2Format(&e)
+            ),
             Err(_) => defmt::warn!(
                 "sntp: timeout from {=str} after {=u64} s",
                 server.as_str(),
@@ -174,6 +179,38 @@ async fn try_sync_once<B: AsyncI2c>(
         }
     }
     false
+}
+
+/// Wait for the server's answer to `query`.
+///
+/// Drops each packet that is not the answer and keeps listening, so the
+/// caller must put a limit on the wait.
+async fn receive_answer(socket: &UdpSocket<'_>, query: &Query) -> Result<u32, ReplyError> {
+    let mut buf = [0u8; PACKET_LEN];
+    loop {
+        let (n, meta) = match socket.recv_from(&mut buf).await {
+            Ok(received) => received,
+            Err(RecvError::Truncated) => {
+                defmt::warn!("sntp: dropped a packet over {=usize} bytes", PACKET_LEN);
+                continue;
+            }
+        };
+        let embassy_net::IpAddress::Ipv4(sender) = meta.endpoint.addr;
+        match query.check_reply(SocketAddrV4::new(sender, meta.endpoint.port), &buf[..n]) {
+            Err(e) if e.is_stray() => defmt::warn!(
+                "sntp: dropped a packet from {} ({})",
+                meta.endpoint,
+                defmt::Debug2Format(&e)
+            ),
+            answer => return answer,
+        }
+    }
+}
+
+/// Draw a query nonce from the hardware RNG.
+fn random_nonce() -> u64 {
+    let rng = Rng::new();
+    u64::from(rng.random()) | (u64::from(rng.random()) << 32)
 }
 
 /// Resolve `host` to an IPv4 address via embassy-net's DHCP-supplied
@@ -191,28 +228,6 @@ async fn resolve(stack: &Stack<'static>, host: &str) -> Option<embassy_net::Ipv4
             None
         }
     }
-}
-
-/// Build the 48-byte `SNTPv4` request: `LI=0 VN=4 Mode=3 (client)` in
-/// the first byte, all other bytes zero. The server fills in the
-/// reply.
-const fn build_sntp_request() -> [u8; 48] {
-    let mut req = [0u8; 48];
-    req[0] = 0b0010_0011; // LI=0, VN=4, Mode=3 (client)
-    req
-}
-
-/// Pull the "transmit timestamp seconds" field (offset 40, big-endian
-/// u32) from a 48-byte SNTP reply and fold the NTP→Unix epoch shift.
-fn decode_transmit_timestamp(reply: &[u8]) -> u32 {
-    let ntp_secs = u32::from_be_bytes([reply[40], reply[41], reply[42], reply[43]]);
-    ntp_secs.wrapping_sub(NTP_TO_UNIX_EPOCH_DELTA)
-}
-
-/// Sleep until the hourly re-sync, but wake immediately if the link
-/// state changes (cleared by the outer loop).
-async fn sleep_until_resync() {
-    Timer::after(Duration::from_secs(RESYNC_INTERVAL_SECS)).await;
 }
 
 /// Idle path for the no-servers configuration.
@@ -323,13 +338,5 @@ mod tests {
         assert_eq!(dt.month, 3);
         assert_eq!(dt.day, 1);
         assert_eq!(dt.weekday, 0);
-    }
-
-    #[test]
-    fn ntp_to_unix_subtraction() {
-        // NTP timestamp for 1970-01-01 00:00:00 UTC is 2208988800.
-        let mut reply = [0u8; 48];
-        reply[40..44].copy_from_slice(&NTP_TO_UNIX_EPOCH_DELTA.to_be_bytes());
-        assert_eq!(decode_transmit_timestamp(&reply), 0);
     }
 }

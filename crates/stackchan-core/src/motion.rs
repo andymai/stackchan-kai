@@ -112,6 +112,7 @@ fn greet_script() -> DanceScript {
             Keyframe {
                 at_ms: 1100,
                 tilt_deg: Some(0.0),
+                emotion: Some(Emotion::Neutral),
                 ..Keyframe::default()
             },
         ],
@@ -223,6 +224,7 @@ fn laugh_script() -> DanceScript {
             Keyframe {
                 at_ms: 850,
                 tilt_deg: Some(0.0),
+                emotion: Some(Emotion::Neutral),
                 ..Keyframe::default()
             },
         ],
@@ -288,6 +290,16 @@ mod tests {
                     last.tilt_deg,
                     Some(0.0),
                     "{m:?} writes tilt_deg but does not reset it on the final keyframe"
+                );
+            }
+            // `DancePlayer` releases the decorator and LED channels when
+            // a script ends, but it leaves the emotion as written.
+            let emotion_used = s.keyframes.iter().any(|kf| kf.emotion.is_some());
+            if emotion_used {
+                assert_eq!(
+                    last.emotion,
+                    Some(Emotion::Neutral),
+                    "{m:?} writes emotion but does not reset it on the final keyframe"
                 );
             }
         }

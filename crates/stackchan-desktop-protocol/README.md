@@ -46,6 +46,9 @@ both directions.
   per connect.
 - **Cmd** — `owner`, `name`, `status`, `unpair`, and the folder-push
   sequence (`char_begin`, `file`, `chunk`, `file_end`, `char_end`).
+  The firmware stores folders and files under FAT 8.3 names
+  (`IDLE_0.GIF`). It answers `ok:false` with the reason to any other
+  name; [`check_short_name`] holds the rules.
 
 ### Outbound (device → desktop)
 
@@ -126,6 +129,7 @@ that pre-dates them. Outbound builders are exhaustive.
 [`SysStatus`]: src/types.rs
 [`UserStats`]: src/types.rs
 [`is_safe_relative_path`]: src/types.rs
+[`check_short_name`]: src/types.rs
 [`parse_inbound`]: src/parse.rs
 [`parse_outbound`]: src/parse.rs
 [`render_outbound`]: src/build.rs

@@ -321,10 +321,9 @@ impl<W: Write> ScsHead<W> {
 }
 
 impl<U: Read + Write> ScsHead<U> {
-    /// Enable or disable holding torque on both servos. Used by the
-    /// firmware's auto-torque-release idle saver: a quiet desk-toy can
-    /// release torque to drop the motors' standing draw, and re-enable
-    /// it on the next commanded pose change. Errors on the first
+    /// Enable or disable holding torque on both servos. Sleep mode and
+    /// the auto-torque-release idle saver release it so the head goes
+    /// limp and the motors' standing draw drops. Errors on the first
     /// failing write — the caller logs + continues so a transient
     /// glitch doesn't reboot the binary.
     ///
@@ -332,10 +331,24 @@ impl<U: Read + Write> ScsHead<U> {
     /// Returns the transport error on the first failing write.
     pub async fn set_torque(&mut self, enabled: bool) -> Result<(), scservo::Error<U::Error>> {
         self.bus.write_torque_enable(YAW_SERVO_ID, enabled).await?;
+        self.drain_status().await;
         self.bus
             .write_torque_enable(PITCH_SERVO_ID, enabled)
             .await?;
+        self.drain_status().await;
         Ok(())
+    }
+
+    /// Drain the 6-byte status response after a write so it doesn't
+    /// pile up in the UART RX FIFO and corrupt the periodic `read_pose`
+    /// readback. Silent servos (Status Return Level = 0) make the drain
+    /// hang, so it's time-bounded.
+    async fn drain_status(&mut self) {
+        let _ = with_timeout(
+            Duration::from_millis(STATUS_DRAIN_TIMEOUT_MS),
+            self.bus.drain_write_status(),
+        )
+        .await;
     }
 
     /// Read the live position of both servos, return a `Pose` in the
@@ -364,23 +377,11 @@ impl<U: Read + Write> HeadDriver for ScsHead<U> {
         self.bus
             .write_position(YAW_SERVO_ID, pan_pos, MOVE_TIME_MS, MOVE_SPEED)
             .await?;
-        // Drain the 6-byte status response before the next write so
-        // it doesn't pile up in the UART RX FIFO and corrupt the
-        // periodic `read_pose` readback. Silent servos (Status Return
-        // Level = 0) make the drain hang, so it's time-bounded.
-        let _ = with_timeout(
-            Duration::from_millis(STATUS_DRAIN_TIMEOUT_MS),
-            self.bus.drain_write_status(),
-        )
-        .await;
+        self.drain_status().await;
         self.bus
             .write_position(PITCH_SERVO_ID, tilt_pos, MOVE_TIME_MS, MOVE_SPEED)
             .await?;
-        let _ = with_timeout(
-            Duration::from_millis(STATUS_DRAIN_TIMEOUT_MS),
-            self.bus.drain_write_status(),
-        )
-        .await;
+        self.drain_status().await;
         Ok(())
     }
 }

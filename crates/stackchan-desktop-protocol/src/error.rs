@@ -42,3 +42,21 @@ pub enum ProtoError {
     #[error("invalid base64 in chunk payload")]
     InvalidBase64,
 }
+
+/// Reasons a name does not fit the FAT 8.3 form. See
+/// [`crate::check_short_name`].
+#[derive(Debug, Clone, Copy, Error, PartialEq, Eq)]
+pub enum ShortNameError {
+    /// A character that a FAT short name cannot hold.
+    #[error("illegal filename character")]
+    IllegalCharacter,
+
+    /// More than 8 characters before the period, or more than 3 after
+    /// it.
+    #[error("name longer than 8.3")]
+    TooLong,
+
+    /// A period at the start of the name, or more than one period.
+    #[error("misplaced period in name")]
+    MisplacedPeriod,
+}

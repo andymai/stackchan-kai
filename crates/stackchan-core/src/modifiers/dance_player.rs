@@ -72,12 +72,14 @@ pub struct DancePlayer {
     last_pan_deg: f32,
     /// Tilt counterpart of [`Self::last_pan_deg`].
     last_tilt_deg: f32,
-    /// Whether the player wrote a non-`None` emotion / decorator /
-    /// `led_override` on the previous tick. Tracked so the cleanup pass
-    /// at script end clears only the channels the player owned.
+    /// Whether the player wrote a non-`None` emotion / `led_override`
+    /// on the previous tick. Tracked so the cleanup pass at script end
+    /// clears only the channels the player owned.
     held_emotion: bool,
-    /// See [`Self::held_emotion`].
-    held_decorator: bool,
+    /// Decorator that the player wrote on the previous tick. A trigger
+    /// can replace it earlier in the frame, and the release then keeps
+    /// the decorator of the trigger.
+    held_decorator: Option<DecoratorState>,
     /// See [`Self::held_emotion`].
     held_led: bool,
 }
@@ -102,7 +104,7 @@ impl DancePlayer {
             last_pan_deg: 0.0,
             last_tilt_deg: 0.0,
             held_emotion: false,
-            held_decorator: false,
+            held_decorator: None,
             held_led: false,
         }
     }
@@ -212,26 +214,27 @@ impl Modifier for DancePlayer {
             entity.mind.autonomy.manual_until = Some(now + DANCE_AUTONOMY_HOLD_MS);
             entity.mind.autonomy.source = Some(OverrideSource::Remote);
             self.held_emotion = true;
+        } else {
+            self.release_emotion(entity);
         }
 
         // Avatar decorator — write directly. The Decoration phase's
         // expiry modifier honors `expires_at`, so we set a generous
         // expiry that covers the next keyframe + tail.
         if let Some(kind) = sample.decorator {
-            entity.face.decorator =
-                Some(DecoratorState::hold_for(kind, now, DANCE_AUTONOMY_HOLD_MS));
-            self.held_decorator = true;
+            let state = DecoratorState::hold_for(kind, now, DANCE_AUTONOMY_HOLD_MS);
+            entity.face.decorator = Some(state);
+            self.held_decorator = Some(state);
+        } else {
+            self.release_decorator(entity);
         }
 
         // RGB channel — write the [r, g, b] triple verbatim.
         if let Some(rgb) = sample.led {
             entity.led_override = Some(rgb);
             self.held_led = true;
-        } else if self.held_led && entity.led_override.is_some() {
-            // No RGB sample this tick AND we owned the previous
-            // override — release.
-            entity.led_override = None;
-            self.held_led = false;
+        } else {
+            self.release_led(entity);
         }
     }
 }
@@ -278,24 +281,35 @@ impl DancePlayer {
     }
 
     /// Clear emotion / decorator / led overrides we previously held.
-    #[allow(
-        clippy::missing_const_for_fn,
-        reason = "future revisions will conditionally check OverrideSource origin before clearing"
-    )]
     fn release_overrides(&mut self, entity: &mut Entity) {
-        if self.held_emotion {
-            // Release the autonomy gate only if no other override
-            // source took over while the dance held.
-            if matches!(entity.mind.autonomy.source, Some(OverrideSource::Remote)) {
-                entity.mind.autonomy.manual_until = None;
-                entity.mind.autonomy.source = None;
-            }
-            self.held_emotion = false;
+        self.release_emotion(entity);
+        self.release_decorator(entity);
+        self.release_led(entity);
+    }
+
+    /// Release the autonomy gate if the player holds it and no other
+    /// override source took over while the dance held.
+    const fn release_emotion(&mut self, entity: &mut Entity) {
+        if !self.held_emotion {
+            return;
         }
-        if self.held_decorator {
+        if matches!(entity.mind.autonomy.source, Some(OverrideSource::Remote)) {
+            entity.mind.autonomy.manual_until = None;
+            entity.mind.autonomy.source = None;
+        }
+        self.held_emotion = false;
+    }
+
+    /// Clear the decorator if it is still the one that the player wrote.
+    fn release_decorator(&mut self, entity: &mut Entity) {
+        let held = self.held_decorator.take();
+        if held.is_some() && entity.face.decorator == held {
             entity.face.decorator = None;
-            self.held_decorator = false;
         }
+    }
+
+    /// Clear the LED override if the player holds it.
+    const fn release_led(&mut self, entity: &mut Entity) {
         if self.held_led {
             entity.led_override = None;
             self.held_led = false;
@@ -592,6 +606,46 @@ mod tests {
         player.load_script(script2, Instant::from_millis(0));
         player.update(&mut entity);
         assert_eq!(entity.motor.head_pose.pan_deg, -10.0);
+    }
+
+    #[test]
+    fn replacing_script_releases_the_old_scripts_overrides() {
+        let decorated = make_script(vec![Keyframe {
+            at_ms: 0,
+            decorator: Some(Decorator::Heart),
+            r: Some(10),
+            g: Some(20),
+            b: Some(30),
+            ..Keyframe::default()
+        }]);
+        let plain = make_script(vec![Keyframe {
+            at_ms: 0,
+            pan_deg: Some(5.0),
+            ..Keyframe::default()
+        }]);
+
+        let mut player = DancePlayer::new();
+        let mut entity = entity_at(0);
+        entity.input.dance_script = Some(decorated);
+        player.update(&mut entity);
+        assert_eq!(
+            entity.face.decorator.map(|d| d.kind),
+            Some(Decorator::Heart)
+        );
+
+        entity.tick.now = Instant::from_millis(100);
+        entity.input.dance_script = Some(plain);
+        player.update(&mut entity);
+        assert_eq!(entity.face.decorator, None);
+        assert_eq!(entity.led_override, None);
+
+        // A touch arms its own decorator while the plain script runs.
+        let armed = DecoratorState::hold_for(Decorator::Heart, entity.tick.now, 60_000);
+        entity.face.decorator = Some(armed);
+        entity.tick.now = Instant::from_millis(u64::from(SCRIPT_TAIL_MS) + 200);
+        player.update(&mut entity);
+        assert!(!player.is_active());
+        assert_eq!(entity.face.decorator, Some(armed));
     }
 
     #[test]

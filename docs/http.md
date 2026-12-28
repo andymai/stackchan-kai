@@ -77,8 +77,13 @@ $ curl http://stackchan.local/state
  "battery":{"percent":78,"voltage_mv":3920},
  "wifi":{"connected":true,"ip":"192.168.1.42"},
  "audio":{"volume_pct":50,"muted":false},
+ "sleep_state":"awake",
  "last_reply":{"ok":true,"seq":3,"text":"Sure! Let me check."}}
 ```
+
+`sleep_state` is `awake` or `sleeping`. `POST /sleep` and `POST /wake`
+change it, and a touch or a short press on the power button wakes the
+robot.
 
 `last_reply` is the outcome of the most recent agent-sidecar
 listen round-trip (`null` before the first one): `ok` is `false`
@@ -480,9 +485,10 @@ within a block still need the other fields of that block echoed back
 from `GET /settings`. The dashboard does this for every block it
 binds fields from.
 
-The server validates the merged config via
-`stackchan_net::validate` (rejects empty SSID, invalid country code,
-invalid hostname, empty SNTP list) and then writes back atomically:
+The server validates the merged config with the same check that runs at
+boot (rejects empty SSID, invalid country code, invalid hostname, empty
+SNTP list, an ESP-NOW peer with a `pmk_hex` but no `lmk_hex`) and then
+writes back atomically:
 the new config goes to `/sd/STACKCHAN.NEW`, gets copied onto
 `/sd/STACKCHAN.RON`, and the staging file is removed. Mid-write
 power loss leaves the old file intact.

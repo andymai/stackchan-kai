@@ -26,7 +26,8 @@
 //!   [`crate::storage::FirmwareStorage::write_desktop_file`]. Files
 //!   land at `/sd/desktop/<char>/<path>`. Path components are
 //!   validated via
-//!   [`stackchan_desktop_protocol::is_safe_relative_path`] before
+//!   [`stackchan_desktop_protocol::is_safe_relative_path`] and
+//!   [`stackchan_desktop_protocol::check_short_name`] before
 //!   any disk touch; mismatched / out-of-sequence opcodes get an
 //!   `ok:false` ack so the desktop's drop target surfaces a clear
 //!   failure.
@@ -39,7 +40,7 @@ use heapless::Vec as HVec;
 use stackchan_core::Clock;
 use stackchan_desktop_protocol::{
     Ack, BatteryStatus, Cmd, ContentBlock, Inbound, Outbound, StatusData, SysStatus, Turn,
-    is_safe_relative_path,
+    check_short_name, is_safe_relative_path,
 };
 
 use crate::ble::bonds;
@@ -168,6 +169,9 @@ async fn handle(message: Inbound, boot: Instant, push: &mut PushState) {
 /// stale state from a previously-interrupted push so the device
 /// can't get wedged in a half-state across drag attempts.
 fn char_begin(push: &mut PushState, name: &str, total: u32) {
+    // Reset before the checks, so that the files of a refused push cannot
+    // go into the folder of a prior interrupted push.
+    *push = PushState::default();
     if !is_safe_relative_path(name) {
         defmt::warn!("desktop_control: char_begin {=str} — unsafe path", name);
         ack("char_begin", false, 0, Some("unsafe char name"));
@@ -191,8 +195,16 @@ fn char_begin(push: &mut PushState, name: &str, total: u32) {
         );
         return;
     }
-    // Reset any stragglers from a prior interrupted push.
-    *push = PushState::default();
+    if let Err(e) = check_short_name(name) {
+        let reason = e.to_string();
+        defmt::warn!(
+            "desktop_control: char_begin {=str} — {=str}",
+            name,
+            reason.as_str()
+        );
+        ack("char_begin", false, 0, Some(&reason));
+        return;
+    }
     push.active_char = Some(name.to_string());
     defmt::info!(
         "desktop_control: char_begin {=str} ({=u32}B total)",
@@ -245,17 +257,18 @@ fn file_announce(push: &mut PushState, path: &str, size: u32) {
         ack("file", false, 0, Some("subdirectories not supported"));
         return;
     }
-    // FAT short/long-name table rejects these even though POSIX
-    // allows them; without this guard a bad name passes
+    // Without this guard a name that the SD driver can't open passes
     // `is_safe_relative_path` and fails at `open_file_in_dir` with
     // a generic `"sd write failed"` after we've already buffered
     // all chunks.
-    if path.contains(['*', '?', ':', '<', '>', '|', '"']) {
+    if let Err(e) = check_short_name(path) {
+        let reason = e.to_string();
         defmt::warn!(
-            "desktop_control: file {=str} — illegal FAT filename character",
-            path
+            "desktop_control: file {=str} — {=str}",
+            path,
+            reason.as_str()
         );
-        ack("file", false, 0, Some("illegal filename character"));
+        ack("file", false, 0, Some(&reason));
         return;
     }
     if size > MAX_DESKTOP_FILE_BYTES {
