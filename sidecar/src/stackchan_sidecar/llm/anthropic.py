@@ -7,6 +7,8 @@ from . import SHORT_MAX, Emotion, Reply, sanitize_short
 if TYPE_CHECKING:
     from ..session_store import Turn
 
+DEFAULT_MODEL = "claude-haiku-4-5"
+
 _RESPOND_TOOL: dict[str, Any] = {
     "name": "respond",
     "description": (
@@ -44,7 +46,7 @@ class AnthropicLLM:
     def __init__(
         self,
         api_key: str,
-        model: str = "claude-haiku-4-5",
+        model: str = DEFAULT_MODEL,
         max_tokens: int = 400,
     ) -> None:
         # `max_retries=0` disables the SDK's internal retry loop:

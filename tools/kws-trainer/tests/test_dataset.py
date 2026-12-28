@@ -184,6 +184,20 @@ def test_split_recordings_stratifies_per_label() -> None:
     assert test_labels == {"positive", "negative", "silence"}
 
 
+def test_split_recordings_warns_when_a_label_gets_no_hold_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    recordings = _mk_recordings({"positive": 4, "silence": 3})
+    split_recordings(recordings, val_fraction=0.15, test_fraction=0.15)
+    assert [r.getMessage() for r in caplog.records] == [
+        "warning: the val split has no silence file (3 in total are too few)",
+        "warning: the test split has no silence file (3 in total are too few)",
+    ]
+    caplog.clear()
+    split_recordings(recordings, val_fraction=0.0, test_fraction=0.0)
+    assert caplog.records == []
+
+
 def test_split_recordings_rejects_oversized_fractions() -> None:
     recordings = _mk_recordings({"positive": 10})
     with pytest.raises(ValueError, match="leave no train data"):
@@ -226,6 +240,33 @@ def test_write_manifest_round_trips_to_json(tmp_path: Path) -> None:
     assert all("/" not in entry["path"] for entry in loaded["splits"]["train"])
     # Summary mirrors split counts.
     assert loaded["summary"]["train"] == {"positive": 6, "negative": 6}
+
+
+def test_write_manifest_keeps_the_old_manifest_when_a_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text("old")
+    write_text = Path.write_text
+
+    def fail_halfway(self: Path, data: str, **_: str) -> int:
+        write_text(self, data[: len(data) // 2])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", fail_halfway)
+    splits = split_recordings(_mk_recordings({"positive": 6}))
+    with pytest.raises(OSError, match="disk full"):
+        write_manifest(splits, manifest_path, base=tmp_path, split_seed=42)
+    assert manifest_path.read_text() == "old"
+    assert list(tmp_path.iterdir()) == [manifest_path]
+
+
+def test_scan_rejects_zero_byte_wav(tmp_path: Path) -> None:
+    (tmp_path / "positive-001.wav").touch()
+    scan = scan_directory(tmp_path)
+    assert scan.recordings == []
+    assert [i.path.name for i in scan.invalid] == ["positive-001.wav"]
+    assert "unreadable WAV" in scan.invalid[0].reason
 
 
 def test_invalid_recording_dataclass_roundtrips() -> None:

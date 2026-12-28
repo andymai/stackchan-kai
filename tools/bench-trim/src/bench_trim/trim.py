@@ -57,6 +57,7 @@ class AxisReport:
 
 
 def mean_delta(steps: list[BenchStep]) -> float:
+    """Mean of delta. ``steps`` must not be empty."""
     return sum(s.delta_deg for s in steps) / len(steps)
 
 
@@ -64,14 +65,15 @@ def suggest_trim(steps: list[BenchStep], current_trim: float) -> float:
     """New trim that drives mean delta toward zero.
 
     delta = actual - cmd, so subtracting the mean delta from the current
-    trim cancels the systematic offset.
+    trim cancels the systematic offset. ``steps`` must not be empty.
     """
     return current_trim - mean_delta(steps)
 
 
 def delta_slope(steps: list[BenchStep]) -> float:
     """Least-squares slope of delta vs cmd. Zero variance in cmd (all
-    steps at one command) yields a 0.0 slope — flat, no flip."""
+    steps at one command) yields a 0.0 slope — flat, no flip. ``steps``
+    must not be empty."""
     n = len(steps)
     mean_cmd = sum(s.cmd_deg for s in steps) / n
     mean_d = sum(s.delta_deg for s in steps) / n
@@ -91,8 +93,8 @@ def direction_flip_suspected(steps: list[BenchStep]) -> bool:
 def residuals_after(steps: list[BenchStep], trim_shift: float) -> list[float]:
     """Deltas after applying a trim shift of ``trim_shift`` degrees.
 
-    A positive trim shift adds to the effective angle, reducing delta by
-    the same amount in the +direction reference frame.
+    A positive trim shift moves the servo in the + direction, so delta
+    increases by the same amount.
     """
     return [s.delta_deg + trim_shift for s in steps]
 

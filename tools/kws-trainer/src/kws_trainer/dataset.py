@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import logging
 import random
+import tempfile
 import wave
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
@@ -164,8 +165,8 @@ def inspect_wav(path: Path) -> tuple[float, str | None]:
             width = w.getsampwidth()
             rate = w.getframerate()
             n_frames = w.getnframes()
-    except (wave.Error, FileNotFoundError, OSError) as e:
-        return 0.0, f"unreadable WAV: {e}"
+    except (wave.Error, EOFError, OSError) as e:
+        return 0.0, f"unreadable WAV: {e!r}"
     duration = n_frames / rate if rate else 0.0
     if channels != CHANNELS:
         return duration, f"channels={channels} != expected {CHANNELS}"
@@ -215,7 +216,8 @@ def split_recordings(
 
     The split is independent per label so a small ``silence`` bucket
     isn't accidentally crowded out of the validation set by the much
-    larger ``negative`` bucket. ``seed`` controls the shuffle so
+    larger ``negative`` bucket. A label with too few files for a
+    split gets a logged warning. ``seed`` controls the shuffle so
     re-runs against the same input directory are bit-stable.
     """
     if not 0.0 <= val_fraction < 1.0:
@@ -241,6 +243,14 @@ def split_recordings(
         n_total = len(bucket)
         n_test = round(n_total * test_fraction)
         n_val = round(n_total * val_fraction)
+        for split, fraction, n in (("val", val_fraction, n_val), ("test", test_fraction, n_test)):
+            if fraction > 0 and n == 0:
+                _LOG.warning(
+                    "warning: the %s split has no %s file (%d in total are too few)",
+                    split,
+                    label,
+                    n_total,
+                )
         # Take from the front so the same seed + dataset always
         # produces the same partition assignment per file.
         test.extend(bucket[:n_test])
@@ -289,7 +299,10 @@ def write_manifest(
         },
         "summary": summarize_splits(splits),
     }
-    output_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    with tempfile.TemporaryDirectory(dir=output_path.parent, prefix=".manifest-") as tmp:
+        tmp_path = Path(tmp) / output_path.name
+        tmp_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        tmp_path.replace(output_path)
     _LOG.info(
         "wrote manifest %s (train=%d val=%d test=%d)",
         output_path,

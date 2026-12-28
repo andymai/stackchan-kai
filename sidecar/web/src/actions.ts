@@ -1,6 +1,16 @@
+import { ensureSession } from "./session";
+
 // Companion → sidecar → firmware command relays. The companion never
 // holds the firmware bearer token; the sidecar injects it before the
 // proxied POST.
+
+// Only the sidecar puts its reason in `detail`. The error page of a proxy can
+// hold anything, so it gets the status text.
+async function failureReason(r: Response): Promise<string> {
+  const body: unknown = await r.json().catch(() => null);
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  return typeof detail === "string" ? detail : r.statusText;
+}
 
 async function firmwareCmd(name: string, body: unknown): Promise<void> {
   const r = await fetch(`/v1/firmware-cmd/${name}`, {
@@ -8,8 +18,15 @@ async function firmwareCmd(name: string, body: unknown): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
+  if (r.status === 401) {
+    // No retry after the sign-in: the microphone opens only when a person
+    // presses the button, and the sign-in can come much later.
+    await ensureSession(
+      "The robot did not get your command. Sign in, then press the button again.",
+    );
+  }
   if (!r.ok) {
-    throw new Error(`firmware-cmd ${name} failed: ${r.status} ${r.statusText}`);
+    throw new Error(`firmware-cmd ${name} failed: ${r.status} ${await failureReason(r)}`);
   }
 }
 

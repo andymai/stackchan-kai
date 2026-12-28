@@ -81,6 +81,7 @@ task shape and keeps each test scoped to the contract it pins.
 | `face_geometry.rs`           | `POST /face-geometry` JSON → [`FaceGeometry`] preset → `Face::set_geometry` applies |
 | `gaze_from_attention.rs`     | `GazeFromAttention` saccade trajectory |
 | `head_from_attention.rs`     | `HeadFromAttention` pose handoff from cognition to motor |
+| `http_reference.rs`          | Each route in the router source of the firmware has a row in `docs/http.md`; it runs no `Director` |
 | `idle_head_drift.rs`         | Per-axis glance amplitude + rest-time distribution under `IdleHeadDrift` |
 | `intent_from_loud.rs`        | Loud-noise startle: `Intent::Startled` + `Emotion::Surprised` + `ChirpKind::Startle` + head recoil + LED override fire together |
 | `leds.rs`                    | `render_leds` colour buffer regression |

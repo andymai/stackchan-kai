@@ -5,6 +5,7 @@ import {
   connectAgentStream,
   connectStream,
   createState,
+  liveAgentState,
   tickPose,
   tickSaccade,
 } from "./state";
@@ -136,16 +137,11 @@ function frame(): void {
   setText(hudLink, state.conn);
   if (hudLink.dataset.conn !== state.conn) hudLink.dataset.conn = state.conn;
 
-  const agentLabel =
-    state.agentConn === "live"
-      ? state.agent?.state === "thinking"
-        ? "thinking"
-        : "idle"
-      : state.agentConn;
-  setText(hudAgent, agentLabel);
+  const agentState = liveAgentState(state);
+  setText(hudAgent, agentState ?? state.agentConn);
   if (hudAgent.dataset.conn !== state.agentConn) hudAgent.dataset.conn = state.agentConn;
-  const agentState = state.agent?.state ?? "";
-  if (hudAgent.dataset.state !== agentState) hudAgent.dataset.state = agentState;
+  const agentTone = agentState ?? "";
+  if (hudAgent.dataset.state !== agentTone) hudAgent.dataset.state = agentTone;
 
   setText(hudEmotion, (state.snapshot?.emotion ?? "—").toUpperCase());
   if (state.snapshot) {
@@ -168,8 +164,7 @@ function frame(): void {
   emptyEl.classList.toggle("hidden", !noStreams);
 
   // ── Thinking indicator ─────────────────────────────────────────
-  const thinking = state.agent?.state === "thinking";
-  thinkingEl.classList.toggle("hidden", !thinking);
+  thinkingEl.classList.toggle("hidden", agentState !== "thinking");
 
   // ── Active emotion chip ────────────────────────────────────────
   const activeEmotion = state.snapshot?.emotion ?? "";

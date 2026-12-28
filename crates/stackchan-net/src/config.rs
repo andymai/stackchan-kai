@@ -22,8 +22,8 @@ use crate::error::ConfigError;
 /// Defaults are tuned for offline-first boot: an empty SSID is a
 /// no-op at the Wi-Fi layer, hostname `"stackchan"` is the canonical
 /// mDNS label, `time` points at `pool.ntp.org` so SNTP picks up
-/// once Wi-Fi is configured, and `auth.token` is empty so the HTTP
-/// control plane stays LAN-open until the operator opts in.
+/// once Wi-Fi is configured, and `auth.token` is empty until the
+/// operator sets one in `STACKCHAN.RON`.
 #[derive(Debug, Default, Clone, PartialEq)]
 #[cfg_attr(feature = "parse", derive(Serialize, Deserialize))]
 pub struct Config {
@@ -33,9 +33,7 @@ pub struct Config {
     pub mdns: MdnsConfig,
     /// Timezone label + SNTP server list.
     pub time: TimeConfig,
-    /// HTTP control-plane authentication. Empty token = auth
-    /// disabled (current LAN-open behaviour); non-empty token gates
-    /// `PUT`/`POST` routes behind `Authorization: Bearer <token>`.
+    /// HTTP control-plane authentication. See [`AuthConfig`].
     #[cfg_attr(feature = "parse", serde(default))]
     pub auth: AuthConfig,
     /// Audio output: persistent volume + mute state. Mirrored to the
@@ -150,14 +148,14 @@ impl Default for MdnsConfig {
 
 /// HTTP control-plane authentication.
 ///
-/// Default `token` is the empty string, which leaves the HTTP plane
-/// LAN-open (matching the offline-first stance for Wi-Fi). Setting
-/// a non-empty token requires `Authorization: Bearer <token>` on
-/// `PUT`/`POST` routes; reads stay unauthenticated.
+/// [`crate::http_auth::TokenRule`] has the rule of each route. The
+/// default `token` is the empty string: most `POST` routes then need
+/// no token, and `PUT /settings`, `GET /settings/backup`, and the
+/// restart, reset, and update routes answer `401`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "parse", derive(Serialize, Deserialize))]
 pub struct AuthConfig {
-    /// Shared-secret bearer token. Empty = auth disabled.
+    /// Shared-secret bearer token. Empty = no token configured.
     pub token: String,
 }
 

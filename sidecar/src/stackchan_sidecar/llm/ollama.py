@@ -11,12 +11,14 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger("stackchan_sidecar")
 
+DEFAULT_MODEL = "llama3.2:3b"
+
 
 class OllamaLLM:
     def __init__(
         self,
         host: str = "http://localhost:11434",
-        model: str = "llama3.2:3b",
+        model: str = DEFAULT_MODEL,
         timeout_seconds: float = 60.0,
     ) -> None:
         self._host = host.rstrip("/")

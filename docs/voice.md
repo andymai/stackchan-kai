@@ -209,7 +209,7 @@ only required for the hands-free path.
 ```ron
 behavior: (
     wake_word_enabled: true,
-    wake_word_threshold: 100,   // int8 cut-point; 100 ≈ 0.95 confidence
+    wake_word_threshold: 100,   // int8 cut-point; 100 ≈ 0.89 confidence
     wake_word_arena_kib: 64,    // TFLM tensor arena, in KiB
     // ... other behavior flags ...
 )

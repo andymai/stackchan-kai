@@ -21,19 +21,12 @@ class _FakeAsyncClient:
     """Stand-in for `httpx.AsyncClient` used in the provider.
 
     Stores the last call's args + a list of canned responses or
-    exceptions. The provider uses it via `async with` so we need
-    both async context manager and `.post` methods.
+    exceptions.
     """
 
     def __init__(self, response: httpx.Response | Exception, **_kw: Any) -> None:
         self._response = response
         self.last_call: dict[str, Any] | None = None
-
-    async def __aenter__(self) -> _FakeAsyncClient:
-        return self
-
-    async def __aexit__(self, *exc_info: Any) -> None:
-        return None
 
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
         self.last_call = {"url": url, **kwargs}

@@ -5,7 +5,8 @@ Operator workflow:
 
 1. Set ``behavior.audio_debug_udp_target = "<this-host-ip>:5005"`` in
    ``STACKCHAN.RON`` and reboot the device.
-2. Run ``kws-record --listen-port 5005 --duration 5 --output sample.wav``.
+2. Run ``kws-record --source stackchan.local --listen-port 5005
+   --duration 5 --output sample.wav``.
 3. Speak the wake phrase during the recording window.
 4. Repeat to build a dataset for the eventual training step.
 """
@@ -14,17 +15,33 @@ from __future__ import annotations
 
 import argparse
 import logging
+import socket
 import sys
 from collections.abc import Sequence
 
 from kws_trainer.recorder import (
+    FRAME_BYTES,
     FRAME_SAMPLES,
     SAMPLE_RATE_HZ,
+    local_address_for,
     record,
     write_wav,
 )
 
 _LOG = logging.getLogger("kws_trainer.cli.record")
+
+_ANY_ADDRESS = "0.0.0.0"
+
+
+def _ipv4_address(host: str) -> str:
+    try:
+        address = socket.gethostbyname(host)
+    except OSError as e:
+        raise argparse.ArgumentTypeError(f"no IPv4 address for {host!r}: {e}") from e
+    # An empty name, for example from an unset shell variable, has this address.
+    if address == _ANY_ADDRESS:
+        raise argparse.ArgumentTypeError(f"no IPv4 address for {host!r}")
+    return address
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -34,6 +51,13 @@ def build_parser() -> argparse.ArgumentParser:
             "Capture a fixed-duration WAV from a stackchan-kai device's "
             "audio_debug_udp_target stream."
         ),
+    )
+    p.add_argument(
+        "--source",
+        type=_ipv4_address,
+        required=True,
+        help="IPv4 address or host name of the robot. The recorder refuses "
+        "the packets of each other sender.",
     )
     p.add_argument(
         "--listen-port",
@@ -54,14 +78,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="WAV file to write. 16 kHz mono s16 LE — the format "
         "microWakeWord's training pipeline ingests directly.",
     )
-    # bind 0.0.0.0 by default — operator-facing tool, binding broadly
-    # is the expected behaviour. Pin to a specific IP via --bind-addr
-    # on multi-homed hosts.
     p.add_argument(
         "--bind-addr",
-        default="0.0.0.0",
-        help="Interface to bind. Default 0.0.0.0 listens on every "
-        "interface; pin to a specific IP if your host is multi-homed.",
+        help="Local address to bind. Default: the address of this host on "
+        "the route to --source. Set it if audio_debug_udp_target names a "
+        "different address of this host, or to 0.0.0.0 if it names a "
+        "broadcast address.",
     )
     p.add_argument(
         "-v",
@@ -80,24 +102,59 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
+    try:
+        bind_addr = args.bind_addr or local_address_for(args.source)
+    except OSError as e:
+        _LOG.error("this host cannot reach --source %s: %s", args.source, e)
+        return 2
+
     _LOG.info(
-        "listening on %s:%d for %.1fs — speak the wake phrase",
-        args.bind_addr,
+        "listening on %s:%d for the audio of %s for %.1fs — speak the wake phrase",
+        bind_addr,
         args.listen_port,
+        args.source,
         args.duration,
     )
     pcm, stats = record(
         listen_port=args.listen_port,
         duration_seconds=args.duration,
-        bind_addr=args.bind_addr,
+        source=args.source,
+        bind_addr=bind_addr,
     )
 
+    if stats.refused_packets > 0:
+        _LOG.warning(
+            "refused %d packet(s) that did not come from %s (senders seen: %s)",
+            stats.refused_packets,
+            args.source,
+            ", ".join(stats.refused_senders),
+        )
+
+    if stats.unexpected_payloads > 0:
+        _LOG.warning(
+            "dropped %d non-audio UDP payload(s) (sizes seen: %s, where %d is each larger size)",
+            stats.unexpected_payloads,
+            stats.unexpected_sizes,
+            FRAME_BYTES + 1,
+        )
+
     if stats.frames_received == 0:
+        target = f"{bind_addr}:{args.listen_port}"
+        hint = (
+            ". If the target names a different address of this host, set --bind-addr "
+            "to it. If it names a broadcast address, set --bind-addr to 0.0.0.0"
+        )
+        if bind_addr == _ANY_ADDRESS:
+            target, hint = f"a reachable <host>:{args.listen_port}", ""
         _LOG.error(
-            "no audio frames received; check that the firmware's "
-            "behavior.audio_debug_udp_target is set to a reachable "
-            "<host>:%d and that no firewall is dropping UDP",
+            "no audio frames received on %s:%d; check that %s is the address of "
+            "the robot, that the firmware's behavior.audio_debug_udp_target is "
+            "%s, and that no firewall is dropping UDP%s",
+            bind_addr,
             args.listen_port,
+            args.source,
+            target,
+            hint,
         )
         return 2
 
@@ -112,13 +169,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             stats.frames_received,
             expected_frames,
             100.0 * stats.frames_received / expected_frames,
-        )
-
-    if stats.unexpected_payloads > 0:
-        _LOG.warning(
-            "dropped %d non-audio UDP payload(s) (sizes seen: %s)",
-            stats.unexpected_payloads,
-            stats.unexpected_sizes,
         )
 
     write_wav(bytes(pcm), args.output)

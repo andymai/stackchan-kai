@@ -18,7 +18,7 @@ def make_verifier(expected_token: str) -> Callable[[Request, str], None]:
                 headers={"WWW-Authenticate": "Bearer"},
             )
         presented = authorization[len(_BEARER_PREFIX) :].strip()
-        if not secrets.compare_digest(presented, expected_token):
+        if not secrets.compare_digest(presented.encode(), expected_token.encode()):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="invalid bearer token",

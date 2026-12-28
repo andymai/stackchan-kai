@@ -121,8 +121,9 @@ firmware runs these services on the LAN:
   `/speak`, `/settings`, `/dance`, `/motion`, `/face-geometry`,
   `/listen`, `/toast`, `/mcp`, `/health`, `/events`, `/crash`,
   `/firmware/update`. Write routes (`PUT`, `POST`) are gated on `auth.token`
-  from the boot config — empty token (default) leaves the LAN open;
-  non-empty token requires `Authorization: Bearer <token>`. Full
+  from the boot config. `PUT /settings`, `GET /settings/backup`, and
+  the restart, reset, and update routes always need the token; the
+  other write routes need it when it is set. Full
   route table, body shapes, error codes in
   [docs/http.md](../../docs/http.md).
 - **mDNS** — advertises `<hostname>.local` (A) plus the DNS-SD
@@ -153,8 +154,10 @@ SD-card RON file and the HTTP `/settings` JSON.
 
 ## BLE peripheral
 
-In parallel with Wi-Fi, the device advertises a BLE peripheral named
-`Claude stk-XXXXXX` (last three Wi-Fi MAC bytes). The `Claude `
+When the boot config has no Wi-Fi SSID, the device advertises a BLE
+peripheral named `Claude stk-XXXXXX` (last three Wi-Fi MAC bytes). With
+an SSID, the firmware skips BLE at boot: both radio stacks together do
+not fit in the internal RAM. The `Claude `
 prefix is required for Claude Desktop's Hardware Buddy picker to
 filter the device in; the mDNS hostname (`stackchan-XXXXXX` by
 default) is configured separately.
@@ -189,9 +192,7 @@ Services exposed:
 Control writes require an authenticated bond (passkey-confirmed
 pairing); bonds persist across reboots via `/sd/BONDS.BIN`. The
 notify task diffs the avatar snapshot every tick so subscribed
-centrals see HTTP-side changes without polling. Wi-Fi and BLE share
-the radio via `esp-radio`'s coex scheduler; expect a small Wi-Fi
-airtime tax when a BLE central is connected.
+centrals see changes without polling.
 
 ## I²C bus sharing
 
