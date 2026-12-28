@@ -1,0 +1,25 @@
+sidecar/README.md
+  s_d39ee39ff43f37::t_aa2c6e1760176c 187-190,240-243
+sidecar/web/src/actions.ts
+  s_d39ee39ff43f37::t_6b1db4e723d09e 7-14,29
+sidecar/tests/test_companion.py
+  s_d39ee39ff43f37::t_97065f12fc5c7c 579-607,620,629
+sidecar/src/stackchan_sidecar/companion.py
+  s_d39ee39ff43f37::t_6b1db4e723d09e 54-61,262-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c409e8383f064f616e1bc4d9b4ce9e009cc8b5a6",
+  "prompts": {},
+  "sessions": {
+    "s_d39ee39ff43f37": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55afc4af-dbfc-4cd1-b774-be94940b0b0b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
