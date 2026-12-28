@@ -95,8 +95,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
+    try:
+        bind_addr = args.bind_addr or local_address_for(args.source)
+    except OSError as e:
+        _LOG.error("this host cannot reach --source %s: %s", args.source, e)
+        return 2
+
     _LOG.info(
-        "listening on port %d for the audio of %s for %.1fs — speak the wake phrase",
+        "listening on %s:%d for the audio of %s for %.1fs — speak the wake phrase",
+        bind_addr,
         args.listen_port,
         args.source,
         args.duration,
@@ -105,7 +112,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         listen_port=args.listen_port,
         duration_seconds=args.duration,
         source=args.source,
-        bind_addr=args.bind_addr,
+        bind_addr=bind_addr,
     )
 
     if stats.refused_packets > 0:
@@ -119,10 +126,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if stats.frames_received == 0:
         _LOG.error(
             "no audio frames received; check that %s is the address of the "
-            "robot, that the firmware's behavior.audio_debug_udp_target is "
-            "%s:%d, and that no firewall is dropping UDP",
+            "robot, that the firmware's behavior.audio_debug_udp_target is set "
+            "to a reachable <host>:%d, and that no firewall is dropping UDP",
             args.source,
-            args.bind_addr or local_address_for(args.source),
             args.listen_port,
         )
         return 2

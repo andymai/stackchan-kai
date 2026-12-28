@@ -14,6 +14,7 @@ misinterpreted as audio.
 
 from __future__ import annotations
 
+import errno
 import io
 import logging
 import socket
@@ -151,12 +152,11 @@ def record(
     listen_port: int,
     duration_seconds: float,
     source: str,
-    bind_addr: str | None = None,
+    bind_addr: str,
 ) -> tuple[bytes, RecordingStats]:
     """Listen on ``bind_addr:listen_port`` for ``duration_seconds``,
     reassemble the UDP audio frames of ``source`` (an IPv4 address),
-    return ``(pcm, stats)``. Without ``bind_addr``, listen on the
-    address of this host that ``source`` can reach.
+    return ``(pcm, stats)``.
 
     Blocking; intended to run from the CLI's main thread. The socket
     timeout is set to a short slice of the remaining window so the
@@ -171,7 +171,7 @@ def record(
     deadline = time.monotonic() + duration_seconds
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind((bind_addr or local_address_for(source), listen_port))
+        sock.bind((bind_addr, listen_port))
         # 100 ms gives us 5 polls per frame's worth of jitter, plenty
         # to detect the wall-clock deadline without dropping bursts.
         sock.settimeout(0.1)
@@ -183,6 +183,12 @@ def record(
                 payload, (sender, _port) = sock.recvfrom(FRAME_BYTES + 1)
             except TimeoutError:
                 continue
+            except OSError as e:
+                if e.errno != errno.EMSGSIZE:
+                    raise
+                # Windows gives this error for a larger datagram, and it
+                # does not name the sender.
+                payload, sender = bytes(FRAME_BYTES + 1), source
             if sender != source:
                 stats.refused_packets += 1
                 if sender not in stats.refused_senders and len(stats.refused_senders) < 16:
