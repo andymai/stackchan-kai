@@ -123,6 +123,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             ", ".join(stats.refused_senders),
         )
 
+    if stats.unexpected_payloads > 0:
+        _LOG.warning(
+            "dropped %d non-audio UDP payload(s) (sizes seen: %s, where %d is each larger size)",
+            stats.unexpected_payloads,
+            stats.unexpected_sizes,
+            FRAME_BYTES + 1,
+        )
+
     if stats.frames_received == 0:
         _LOG.error(
             "no audio frames received; check that %s is the address of the "
@@ -144,14 +152,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             stats.frames_received,
             expected_frames,
             100.0 * stats.frames_received / expected_frames,
-        )
-
-    if stats.unexpected_payloads > 0:
-        _LOG.warning(
-            "dropped %d non-audio UDP payload(s) (sizes seen: %s, where %d is each larger size)",
-            stats.unexpected_payloads,
-            stats.unexpected_sizes,
-            FRAME_BYTES + 1,
         )
 
     write_wav(bytes(pcm), args.output)

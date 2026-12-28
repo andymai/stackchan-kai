@@ -312,6 +312,13 @@ class TestRecordCli:
         assert f"to a reachable <host>:{port}" in caplog.text
         assert not output.exists()
 
+    def test_reports_other_packets_when_no_audio_arrives(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with _sender([("127.0.0.1", b"\0" * 60_000)]) as port:
+            assert main(["--source", "127.0.0.1", *self._args(port, tmp_path / "out.wav")]) == 2
+        assert "dropped 1 non-audio UDP payload(s)" in caplog.text
+
     def test_names_a_source_that_the_host_cannot_reach(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
