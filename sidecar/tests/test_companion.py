@@ -548,6 +548,18 @@ def test_firmware_cmd_unknown_name_404s() -> None:
     assert r.status_code == 404
 
 
+@pytest.mark.parametrize("name", ["listen", "emotion"])
+def test_firmware_cmd_keeps_a_204_empty(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    async def post(*_: object, **__: object) -> httpx.Response:
+        return httpx.Response(204)
+
+    monkeypatch.setattr("stackchan_sidecar.companion.httpx.AsyncClient.post", post)
+    with TestClient(_app_with_status(SessionStatus())) as c:
+        r = c.post(f"/v1/firmware-cmd/{name}", json={}, headers=_BEARER)
+    assert r.status_code == 204
+    assert r.content == b""
+
+
 def test_firmware_cmd_forwards_body_and_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
     posts = _fake_firmware(monkeypatch)
     status = SessionStatus()
