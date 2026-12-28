@@ -51,6 +51,14 @@ _FIRMWARE_CMD_PATHS: dict[str, str] = {
     "emotion": "/emotion",
 }
 
+_REFUSED_TOKEN = "the robot refused the token in STACKCHAN_FIRMWARE_TOKEN"
+_FIRMWARE_ERRORS: dict[int, str] = {
+    400: "the robot refused the values of the command",
+    401: _REFUSED_TOKEN,
+    403: _REFUSED_TOKEN,
+    404: "the firmware of the robot does not have this command",
+}
+
 _SESSION_COOKIE = "stackchan_companion"
 _SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 _FAILED_LOGIN_DELAY_SECONDS = 1.0
@@ -251,6 +259,12 @@ def register_companion(app: FastAPI, settings: Settings) -> None:
 
         if resp.status_code >= 400:
             _LOG.info("firmware-cmd %s returned %s: %s", name, resp.status_code, resp.text[:200])
+            # The browser shows this text, so it has no part of the answer of
+            # the robot. That answer is in the log.
+            raise HTTPException(
+                status_code=resp.status_code,
+                detail=_FIRMWARE_ERRORS.get(resp.status_code, "the robot answered with an error"),
+            )
 
         ct = resp.headers.get("content-type", "")
         payload: Any

@@ -68,8 +68,8 @@ def wav_to_pcm(wav_path: Path, *, provider: str) -> bytes:
             width = r.getsampwidth()
             src_rate = r.getframerate()
             frames = r.readframes(r.getnframes())
-    except (wave.Error, FileNotFoundError) as e:
-        raise TTSError("transcode", f"couldn't read {provider} WAV: {e}") from e
+    except (wave.Error, EOFError, FileNotFoundError) as e:
+        raise TTSError("transcode", f"couldn't read {provider} WAV: {e!r}") from e
     if not frames:
         raise TTSError("synthesize", f"{provider} produced empty audio")
     if width != PCM_SAMPLE_WIDTH_BYTES:
