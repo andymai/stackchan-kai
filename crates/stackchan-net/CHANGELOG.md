@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.19.0](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.5...stackchan-net-v0.19.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ota:** Flash each robot one time over USB before the next update over the network. A robot with older firmware refuses a new image with status 400. Export the new STACKCHAN_OTA_PUBLIC_KEY that `just ota pubkey <key>` prints, and then run `just fmr`.
+
+### Features
+
+* **ota:** sign firmware updates with SLH-DSA as well as Ed25519 ([#701](https://github.com/andymai/stackchan-kai/issues/701)) ([de8652f](https://github.com/andymai/stackchan-kai/commit/de8652f9d0ff90bbbca5ae872b3376448df8fa6f))
+
 ## [0.18.5](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.4...stackchan-net-v0.18.5) (2026-12-28)
 
 
