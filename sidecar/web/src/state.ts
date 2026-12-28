@@ -1,3 +1,5 @@
+import { ensureSession } from "./session";
+
 // Types mirror crates/stackchan-core's AvatarSnapshot wire format.
 export type Pose = { pan_deg: number; tilt_deg: number };
 
@@ -84,7 +86,18 @@ function connectSse<T>(
   let retry: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
 
-  const open = (): void => {
+  const retryLater = (): void => {
+    setConn("down");
+    if (!closed) retry = setTimeout(open, 1500);
+  };
+
+  const open = async (): Promise<void> => {
+    try {
+      await ensureSession();
+    } catch {
+      retryLater();
+      return;
+    }
     if (closed) return;
     es = new EventSource(url);
     es.onopen = () => setConn("live");
@@ -96,14 +109,13 @@ function connectSse<T>(
       }
     };
     es.onerror = () => {
-      setConn("down");
       es?.close();
       es = null;
-      if (!closed) retry = setTimeout(open, 1500);
+      retryLater();
     };
   };
 
-  open();
+  void open();
   return () => {
     closed = true;
     if (retry != null) clearTimeout(retry);
@@ -133,6 +145,11 @@ export function connectAgentStream(url: string, model: StateModel): () => void {
       model.agentConn = c;
     },
   );
+}
+
+// The last agent status is stale while the session stream is not live.
+export function liveAgentState(model: StateModel): SessionStatus["state"] | null {
+  return model.agentConn === "live" ? (model.agent?.state ?? "idle") : null;
 }
 
 export function targetPose(model: StateModel): Pose {

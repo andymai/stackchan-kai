@@ -83,7 +83,7 @@ The full reference is in [docs/http.md](./docs/http.md).
 
 - **mDNS** + DNS-SD (`_stackchan._tcp.local.`) with a `kai=1` variant marker. The TXT record publishes live `yaw=` / `pitch=` values, so a follower can mirror the pose without an HTTP round trip.
 - **ESP-NOW**: RX from allowlisted peers goes through the same `RemoteCommand` path as HTTP. TX sends pose-mirror and heartbeat messages for choreography with more than one unit.
-- **BLE peripheral**: Device Information, Battery, emotion, audio, avatar control, and view services. You can set Wi-Fi credentials through a custom provisioning service or through BluFi (an Espressif standard). BLE shares the radio with Wi-Fi through `esp-radio` coex.
+- **BLE peripheral**: Device Information, Battery, emotion, audio, avatar control, and view services. You can set Wi-Fi credentials through a custom provisioning service or through BluFi (an Espressif standard). BLE runs only when the boot config has no Wi-Fi SSID, because the internal RAM is too small for both radio stacks.
 - **Claude Desktop companion**: the Nordic UART Service exposes desktop-side render, permission, control, and time tasks for an operator surface on an attached laptop.
 
 ## Features
@@ -137,7 +137,6 @@ This project deliberately does not:
 
 - The project tests on a single CoreS3 unit. The BMM150 magnetometer on this kit is bench-only, because interference from the chassis makes the reading in the enclosure unusable. The project uses the other sensors regularly.
 - The HTTP plane is LAN-only and has no TLS. The bearer-token gate is not a hardened auth surface for an untrusted network.
-- All public APIs are Experimental per [STABILITY.md](./STABILITY.md). Minor releases will break things.
 - This is a single-maintainer project. Responses to issues and PRs are best-effort, with no fixed cadence.
 
 ## License

@@ -488,8 +488,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse the `auth: (token)` block. An empty block is permitted
-    /// and yields [`AuthConfig::default`] — operators who haven't
-    /// configured auth keep the LAN-open behaviour.
+    /// and yields [`AuthConfig::default`].
     fn parse_auth(&mut self) -> Result<AuthConfig, ConfigError> {
         self.expect_char('(')?;
         let mut token: Option<String> = None;

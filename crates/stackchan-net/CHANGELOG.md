@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.18.4](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.3...stackchan-net-v0.18.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sidecar:** do not send silence to the LLM, and keep the speech model ([#702](https://github.com/andymai/stackchan-kai/issues/702)) ([533eb47](https://github.com/andymai/stackchan-kai/commit/533eb47496e672cde84626029ae29e8eded0cba1))
+
+## [0.18.3](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.2...stackchan-net-v0.18.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **http:** apply the token rule of /restart to the settings routes ([#711](https://github.com/andymai/stackchan-kai/issues/711)) ([9ccda3e](https://github.com/andymai/stackchan-kai/commit/9ccda3ed57c29c134a4166ed39d3cd0565f59a5b))
+
+## [0.18.2](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.1...stackchan-net-v0.18.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sim:** show the --ssid flag of sc-config and refuse an empty value ([#706](https://github.com/andymai/stackchan-kai/issues/706)) ([eadf8ce](https://github.com/andymai/stackchan-kai/commit/eadf8cecb46d4074337f7090703992b996536113))
+
 ## [0.18.1](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.18.0...stackchan-net-v0.18.1) (2026-11-29)
 
 

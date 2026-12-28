@@ -4,6 +4,21 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_WHISPER_LANGUAGES = (
+    "af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw "
+    "he hi hr ht hu hy id is it ja jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my "
+    "ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt "
+    "uk ur uz vi yi yo yue zh"
+)
+# https://developers.deepgram.com/docs/models-languages-overview
+_DEEPGRAM_LANGUAGES = (
+    f"{_WHISPER_LANGUAGES} multi ab ady ak brx ckb dav dv fy kab kbd kln kmr kok ks ky lg luo mhr "
+    "nr or rw sat taq tn ug ve xh zu af-ZA ar-AE ar-DZ ar-EG ar-IQ ar-IR ar-JO ar-KW ar-LB ar-MA "
+    "ar-PS ar-QA ar-SA ar-SD ar-SY ar-TD ar-TN as-IN cs-CZ da-DK de-AT de-CH de-DE en-AU en-CA "
+    "en-GB en-IE en-IN en-NZ en-US es-419 es-LATAM fr-CA gu-IN hi-Latn is-IS ka-GE kk-KZ ko-KR "
+    "nl-BE pa-IN ps-AF pt-BR pt-PT sv-SE th-TH tr-TR uz-UZ zh-CN zh-HK zh-Hans zh-Hant zh-TW"
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -14,8 +29,10 @@ class Settings(BaseSettings):
 
     host: str = "0.0.0.0"
     port: int = 8080
-    stt_model: str = "base.en"
-    llm_model: str = "claude-haiku-4-5"
+    # Unset means the default model of the selected provider.
+    stt_model: str | None = None
+    llm_model: str | None = None
+    stt_language: str = "en"
     persona: str = "stack-chan"
     personas_dir: Path = Path("./personas")
     log_level: str = "INFO"
@@ -72,6 +89,17 @@ class Settings(BaseSettings):
     companion_enabled: bool = Field(default=True, alias="SIDECAR_COMPANION_ENABLED")
 
 
+def _check_stt_language(settings: Settings) -> None:
+    is_deepgram = settings.stt_provider == "deepgram"
+    known = _DEEPGRAM_LANGUAGES if is_deepgram else _WHISPER_LANGUAGES
+    if settings.stt_language not in known.split():
+        raise RuntimeError(
+            f"stt_language={settings.stt_language!r} is not a language code of "
+            f"stt_provider={settings.stt_provider}. Set it to a Whisper language code, "
+            "for example en, de or ja."
+        )
+
+
 def load_settings() -> Settings:
     settings = Settings()
     if not settings.bearer_token:
@@ -109,4 +137,5 @@ def load_settings() -> Settings:
             "ELEVENLABS_API_KEY is required when tts_provider=elevenlabs. "
             "Set it in .env or the process environment."
         )
+    _check_stt_language(settings)
     return settings

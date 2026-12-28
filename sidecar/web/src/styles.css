@@ -218,6 +218,59 @@ button {
   color: var(--fg-muted);
 }
 
+/* ─── Login (sidecar token) ────────────────────────────────────── */
+
+.login {
+  width: min(400px, calc(100vw - var(--space-10)));
+  padding: var(--space-10);
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-mono);
+}
+
+.login::backdrop {
+  background: rgba(11, 14, 19, 0.7);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.login-form {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.login-title {
+  margin: 0;
+  font: 600 var(--text-md) / 1 var(--font-mono);
+  letter-spacing: var(--tracking-wide);
+}
+
+.login-notice,
+.login-help,
+.login-error {
+  margin: 0;
+  font: var(--text-sm) / var(--leading-snug) var(--font-mono);
+}
+
+.login-help { color: var(--fg-muted); }
+.login-error { color: var(--bad); }
+.login-notice:empty,
+.login-error:empty { display: none; }
+
+.login-token {
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font: var(--text-md) / var(--leading-snug) var(--font-mono);
+}
+
+.login .ptt { justify-content: center; }
+
 /* ─── Controls (PTT + emotion chips) ───────────────────────────── */
 
 .controls {

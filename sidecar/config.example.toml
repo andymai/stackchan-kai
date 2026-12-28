@@ -1,7 +1,7 @@
+# Reference only. The sidecar reads `.env` and environment variables, not this
+# file.
 host = "0.0.0.0"
 port = 8080
-stt_model = "base.en"
-llm_model = "claude-haiku-4-5"
 persona = "stack-chan"
 personas_dir = "./personas"
 log_level = "INFO"
@@ -9,6 +9,14 @@ log_level = "INFO"
 stt_provider = "faster_whisper"
 llm_provider = "anthropic"
 ollama_host = "http://localhost:11434"
+
+# Model names belong to the selected provider. Without them, each provider uses
+# its own default (see the README).
+# stt_model = "base.en"
+# llm_model = "claude-haiku-4-5"
+
+# Spoken language. A Whisper model with the suffix `.en` knows only English.
+stt_language = "en"
 
 # Resilience. Per-stage timeouts wrap each provider call; bounded retries
 # cover transient upstream classes (Anthropic 529, OpenAI 5xx, Deepgram 5xx,

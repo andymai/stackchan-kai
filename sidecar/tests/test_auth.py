@@ -40,6 +40,15 @@ def test_wrong_token_returns_401(client: TestClient, pcm_payload: bytes) -> None
     assert r.status_code == 401
 
 
+def test_token_with_non_ascii_letters_returns_401(client: TestClient, pcm_payload: bytes) -> None:
+    r = client.post(
+        "/v1/listen",
+        content=pcm_payload,
+        headers={b"Authorization": "Bearer tökén".encode(), b"Content-Type": _AUDIO_CT.encode()},
+    )
+    assert r.status_code == 401
+
+
 def test_healthz_does_not_require_auth(client: TestClient) -> None:
     r = client.get("/healthz")
     assert r.status_code == 200

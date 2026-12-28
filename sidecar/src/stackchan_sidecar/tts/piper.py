@@ -61,4 +61,7 @@ class PiperProvider:
             timeout_seconds=30.0,
         )
         _LOG.debug("piper synthesized %d bytes", len(pcm))
-        return TTSResult(pcm=pcm, provider=self.name, voice=self._model_path.stem)
+        voice = self._model_path.stem
+        if self._speaker_id is not None:
+            voice = f"{voice}:{self._speaker_id}"
+        return TTSResult(pcm=pcm, provider=self.name, voice=voice)

@@ -19,9 +19,10 @@ line and pulls the fields by name, so it tolerates the prefix.
 The bench only logs on motion / decision transitions, so the captured
 frames are **not** contiguous in time — consumers must treat each parsed
 frame as an independent decision and never assume a fixed cadence.
-Rows that carry the marker but match neither the decision shape (the
-startup banner, the version line, a truncated capture) are counted as
-``unparsed`` rather than raising.
+Rows that carry the marker but match neither the decision shape nor the
+camera-mode notice (a truncated capture) are counted as ``unparsed``
+rather than raising. The startup banner has no colon after
+``tracker-bench``, so it does not carry the marker.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ _FRAME_RE = re.compile(
 )
 
 # Any tracker-bench-tagged row, used to count rows that matched neither a
-# decision frame nor are otherwise expected (banner / version line).
+# decision frame nor the camera-mode notice.
 _TAG_RE = re.compile(r"tracker-bench:")
 
 
@@ -66,8 +67,8 @@ class ParseResult:
     """Outcome of parsing a tracker-bench capture.
 
     ``unparsed`` counts tracker-bench-tagged rows that matched neither the
-    decision shape nor the expected banner/version lines (e.g. a truncated
-    or noisy capture).
+    decision shape nor the camera-mode notice (e.g. a truncated or noisy
+    capture).
     """
 
     frames: list[BenchFrame] = field(default_factory=list)
@@ -102,6 +103,6 @@ def parse_tracker_lines(lines: Iterable[str]) -> ParseResult:
 
 
 def _is_known_noise(line: str) -> bool:
-    """Rows the bench emits that are not decisions and should not count
-    as unparsed: the startup banner and the camera-mode notice."""
-    return ("CoreS3 boot" in line) or ("camera mode forced ON" in line)
+    """The camera-mode notice is not a decision and should not count as
+    unparsed."""
+    return "camera mode forced ON" in line

@@ -86,6 +86,7 @@ a [`ConfigError`] up to a panic — it logs and uses defaults.
 | [`bare`](src/bare.rs)                 | Hand-rolled RON parser / renderer used by the firmware. The `parse` feature gates the serde + `ron` path; the firmware target leaves it off |
 | [`bare_json`](src/bare_json.rs)       | Hand-rolled JSON parser / renderer for the HTTP control plane's `GET` / `PUT /settings`, plus [`merge_settings_with_current`] which substitutes the persisted value back in wherever the redaction sentinel `"***"` arrives |
 | [`http_command`](src/http_command.rs) | JSON body parsers for `POST /emotion`, `/look-at`, `/speak`, `/volume`, `/mute`, `/enter_pairing` |
+| [`http_auth`](src/http_auth.rs)       | [`TokenRule`]: which HTTP routes need the bearer token, and if a request passes |
 | [`http_parse`](src/http_parse.rs)     | Byte-level helpers (`parse_content_length`, `parse_bearer_token`, `ct_eq`, …) for the firmware's HTTP request parser |
 | [`mcp`](src/mcp.rs)                   | Minimal Model Context Protocol server: JSON-RPC 2.0 envelope, MCP `initialize` / `tools/list` / `tools/call`, the tool catalogue used by `POST /mcp` |
 | [`ble_command`](src/ble_command.rs)   | Fixed-length codecs for the BLE audio + avatar-control characteristics; stable byte mappings for `Emotion`, `PhraseId`, `Locale` |
