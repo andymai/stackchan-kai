@@ -470,12 +470,11 @@ pub struct BehaviorConfig {
     /// treats a model output as a positive detection. The
     /// microWakeWord int8 quantization maps the streaming
     /// classifier's `[0.0, 1.0]` confidence onto `[-128, 127]`;
-    /// the bundled-model reference threshold ≈ 0.95 lands near
-    /// `100`, which is the firmware default. Lower values
-    /// (≈80) increase sensitivity (more wakes, more false
-    /// positives); higher values (≈115) tighten it. Tune on
-    /// device per model: a different `.tflite` may want a
-    /// different cut-point.
+    /// the firmware default `100` is a confidence of about 0.89,
+    /// and 0.95 is about `114`. Lower values (≈80) increase
+    /// sensitivity (more wakes, more false positives); higher
+    /// values (≈115) tighten it. Tune on device per model: a
+    /// different `.tflite` may want a different cut-point.
     pub wake_word_threshold: i8,
     /// Size of the tensor arena handed to `TFLite` Micro at boot,
     /// in KiB. The `microWakeWord` v2 streaming family declares

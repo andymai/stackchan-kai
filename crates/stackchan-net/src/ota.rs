@@ -37,9 +37,10 @@
 //! A quantum computer can break Ed25519, and a device in the field
 //! trusts the keys it was built with for as long as it runs. SLH-DSA
 //! rests only on SHA-256, and it needs far less stack to verify than
-//! ML-DSA: about 27 KiB, where the firmware's main stack is under
-//! 90 KiB. Ed25519 stays because it is the older and better-tested of
-//! the two, so an update needs a break of both.
+//! ML-DSA: about 27 KiB, measured on `x86_64` and not on the ESP32-S3.
+//! The firmware's main stack is under 90 KiB. Ed25519 stays because it
+//! is the older and better-tested of the two, so an update needs a
+//! break of both.
 //!
 //! ## Why a custom format
 //!
@@ -170,17 +171,9 @@ pub fn parse_image(bytes: &[u8]) -> Result<ParsedImage<'_>, OtaError> {
     let (payload, signature) = bytes[OTA_HEADER_LEN..]
         .split_last_chunk::<OTA_SIGNATURE_LEN>()
         .ok_or(OtaError::TooShort)?;
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "payload.len() is bounded by bytes.len() <= u32::MAX in practice; \
-                  parsing rejects oversize via TooLarge before this point"
-    )]
-    let body_payload_u32 = payload.len() as u32;
-    if body_payload_u32 != declared {
-        return Err(OtaError::LengthMismatch {
-            declared,
-            actual: body_payload_u32,
-        });
+    let actual = u32::try_from(payload.len()).unwrap_or(u32::MAX);
+    if actual != declared {
+        return Err(OtaError::LengthMismatch { declared, actual });
     }
     Ok(ParsedImage {
         version,
@@ -304,6 +297,7 @@ pub fn parse_and_verify<'a>(
 /// error from `verify_signatures`. Used by [`parse_and_verify`] so
 /// handlers have a single error type to map onto HTTP status codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OtaImageError {
     /// Image-framing problem (magic / version / length).
     Framing(OtaError),
@@ -382,8 +376,7 @@ mod tests {
         // Build a header that *claims* an over-cap payload. We don't
         // actually allocate the bytes — the parser should reject on
         // the length field alone.
-        let mut header = build_header(MAX_OTA_PAYLOAD_BYTES + 1);
-        let _ = &mut header;
+        let header = build_header(MAX_OTA_PAYLOAD_BYTES + 1);
         let mut image = Vec::new();
         image.extend_from_slice(&header);
         // Pad out to header + signature so we trip the length check
@@ -511,6 +504,20 @@ mod tests {
         let mut image = keys.sign(b"firmware bytes here");
         image[OTA_HEADER_LEN + 4] ^= 0xFF;
         assert_eq!(parse_and_verify(&image, &keys.public()), Err(MISMATCH));
+    }
+
+    #[test]
+    fn verify_needs_both_signatures_to_cover_the_payload() {
+        let keys = TestKeys::new(7);
+        let old = keys.sign(b"firmware A");
+        let new = keys.sign(b"firmware B");
+        let ed25519 = new.len() - OTA_SIGNATURE_LEN;
+        let slh_dsa = ed25519 + ED25519_SIGNATURE_LEN;
+        for stale in [ed25519..slh_dsa, slh_dsa..new.len()] {
+            let mut image = new.clone();
+            image[stale.clone()].copy_from_slice(&old[stale]);
+            assert_eq!(parse_and_verify(&image, &keys.public()), Err(MISMATCH));
+        }
     }
 
     /// The Ed25519 signature alone must never be enough: with it intact,

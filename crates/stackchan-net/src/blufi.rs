@@ -16,6 +16,8 @@
 //!   AP, ack, status notify).
 //! - [`crc16_ccitt`] is the polynomial 0x1021 CRC the spec uses
 //!   over `sequence + data_length + data` (cleartext).
+//! - [`Reassembler`] joins the frames of a payload that the central
+//!   split with the `Fragment follows` FrameControl bit.
 //!
 //! ## Wire format
 //!
@@ -34,12 +36,6 @@
 //!   Operators relying on link-layer encryption from BLE LE
 //!   Secure Connections get a comparable security posture; full
 //!   BluFi crypto is a follow-up.
-//! - Fragment reassembly *state*. The `Fragment follows`
-//!   FrameControl bit is parsed and surfaced as
-//!   [`Frame::fragmented`]; [`fragment_content`] is the stateless
-//!   helper that strips a fragmented frame's leading
-//!   total-content-length prefix. The accumulation buffer lives in
-//!   the GATT handler, which owns per-chain state.
 //! - GATT integration. The [`SERVICE_UUID`] / [`WRITE_CHAR_UUID`]
 //!   / [`NOTIFY_CHAR_UUID`] `u16` constants are exported for code
 //!   paths that consume UUIDs at runtime — service-discovery filters,
@@ -87,8 +83,8 @@ pub const FC_DIRECTION_DEV_TO_CENTRAL: u8 = 0x04;
 /// Frame Control bit: this frame requires the peer to ack.
 pub const FC_ACK_REQUIRED: u8 = 0x08;
 /// Frame Control bit: a fragment continuation follows this
-/// frame. Reassembly is the GATT handler's responsibility — the
-/// parser surfaces the bit unchanged.
+/// frame. The parser surfaces the bit unchanged; [`Reassembler`]
+/// joins the frames.
 pub const FC_FRAGMENT: u8 = 0x10;
 
 /// Major version byte we advertise in a `ControlSubtype::GetVersion` reply.
@@ -270,8 +266,8 @@ pub struct Frame {
     /// Frame payload (Data Length bytes from the wire, after any
     /// optional CRC has been stripped off).
     pub data: Vec<u8>,
-    /// `true` iff the Fragment-follows bit is set; the GATT
-    /// handler is responsible for buffering continuations.
+    /// `true` iff the Fragment-follows bit is set. [`Reassembler`]
+    /// buffers the continuations.
     pub fragmented: bool,
     /// `true` iff the encryption bit is set. The parser does
     /// not decrypt — a follow-up that implements AES-CCM is the
@@ -364,6 +360,9 @@ pub enum ParseError {
     /// conformant central always prefixes a fragmented frame's data
     /// with that `u16`, so a sub-2-byte payload is malformed.
     FragmentTooShort,
+    /// [`fragment_content`] got a frame with `FC_FRAGMENT` clear. Such
+    /// a frame has no length prefix to strip.
+    NotFragmented,
 }
 
 /// Parse one BluFi frame from `buf`.
@@ -440,10 +439,10 @@ pub fn parse_frame(buf: &[u8]) -> Result<Frame, ParseError> {
 /// See [`fragment_content`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FragmentContent<'a> {
-    /// Total length of the fully-reassembled content across the
-    /// whole fragment chain, taken from this frame's leading `u16`
-    /// little-endian prefix. The receiver uses it to size its
-    /// staging buffer and to know when the chain is complete.
+    /// This frame's leading `u16` little-endian prefix. In the first
+    /// fragment of a chain it is the length of the full content. In a
+    /// later fragment it can be that length again or the length that
+    /// remains, so do not use it to find the end of the chain.
     pub total_len: u16,
     /// This frame's slice of the content, borrowed from
     /// [`Frame::data`] with the 2-byte prefix removed.
@@ -457,17 +456,21 @@ pub struct FragmentContent<'a> {
 /// Data field; `content` is `Data Length - 2` bytes. The
 /// *terminating* frame in a chain has `FC_FRAGMENT` clear and
 /// carries **no** prefix — its data is the final content slice
-/// verbatim, so this helper must not be called on it.
+/// verbatim, so this helper refuses it.
 ///
 /// This is stateless: it reads one frame and returns its prefix +
-/// content. Accumulating slices across the chain until the running
-/// length reaches `total_len` is the GATT handler's job.
+/// content. [`Reassembler`] joins the slices of a chain.
 ///
 /// # Errors
 ///
-/// Returns [`ParseError::FragmentTooShort`] when `frame.data` holds
-/// fewer than the two bytes the prefix needs.
+/// - [`ParseError::NotFragmented`] when `frame` has `FC_FRAGMENT`
+///   clear.
+/// - [`ParseError::FragmentTooShort`] when `frame.data` holds fewer
+///   than the two bytes the prefix needs.
 pub fn fragment_content(frame: &Frame) -> Result<FragmentContent<'_>, ParseError> {
+    if !frame.fragmented {
+        return Err(ParseError::NotFragmented);
+    }
     let Some((prefix, content)) = frame.data.split_first_chunk::<2>() else {
         return Err(ParseError::FragmentTooShort);
     };
@@ -475,6 +478,136 @@ pub fn fragment_content(frame: &Frame) -> Result<FragmentContent<'_>, ParseError
         total_len: u16::from_le_bytes(*prefix),
         content,
     })
+}
+
+/// Reasons [`Reassembler::push`] can refuse a fragment chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReassemblyError {
+    /// A fragment carried no usable length prefix.
+    Fragment(ParseError),
+    /// The first fragment declared more content than the receiver
+    /// accepts.
+    TooLong {
+        /// Declared content length.
+        total: usize,
+        /// Largest content the receiver accepts.
+        max: usize,
+    },
+    /// The chain ended with more or less content than its first
+    /// fragment declared.
+    LengthMismatch {
+        /// Declared content length.
+        total: usize,
+        /// Content length that arrived.
+        received: usize,
+    },
+}
+
+/// Joins the fragments of one BluFi payload.
+///
+/// The length prefix of the first fragment gives the total. Later
+/// fragments can repeat that total or carry what remains, so their
+/// prefix is not used. The chain ends at the frame with `FC_FRAGMENT`
+/// clear.
+///
+/// One chain is in flight at a time. A fragment of another frame kind
+/// drops the chain and starts a new one.
+#[derive(Debug)]
+pub struct Reassembler {
+    /// Largest content accepted from one chain.
+    max_len: usize,
+    /// Chain in flight.
+    chain: Option<Chain>,
+}
+
+/// Fragment chain in flight.
+#[derive(Debug)]
+struct Chain {
+    /// Frame kind that the chain belongs to.
+    kind: (Type, u8),
+    /// Content length that the first fragment declared.
+    total: usize,
+    /// Content length received so far.
+    received: usize,
+    /// Content received so far, up to the cap.
+    content: Vec<u8>,
+}
+
+impl Reassembler {
+    /// Reassembler that refuses a chain with more than `max_len` bytes
+    /// of content.
+    #[must_use]
+    pub const fn new(max_len: usize) -> Self {
+        Self {
+            max_len,
+            chain: None,
+        }
+    }
+
+    /// Feed one cleartext frame. Returns the full payload when `frame`
+    /// completes it, or `None` while a chain is in flight.
+    ///
+    /// # Errors
+    ///
+    /// See [`ReassemblyError`]. A chain is refused at its last frame,
+    /// so that frame is not mistaken for a whole payload.
+    pub fn push(&mut self, frame: &Frame) -> Result<Option<Vec<u8>>, ReassemblyError> {
+        let kind = (frame.frame_type, frame.subtype);
+        if frame.fragmented {
+            let fragment = fragment_content(frame).map_err(ReassemblyError::Fragment)?;
+            let mut chain = match self.chain.take() {
+                Some(chain) if chain.kind == kind => chain,
+                _ => Chain {
+                    kind,
+                    total: usize::from(fragment.total_len),
+                    received: 0,
+                    content: Vec::new(),
+                },
+            };
+            self.append(&mut chain, fragment.content);
+            self.chain = Some(chain);
+            return Ok(None);
+        }
+        match self.chain.take() {
+            Some(mut chain) if chain.kind == kind => {
+                self.append(&mut chain, &frame.data);
+                self.finish(chain).map(Some)
+            }
+            other => {
+                self.chain = other;
+                Ok(Some(frame.data.clone()))
+            }
+        }
+    }
+
+    /// Add one content slice to `chain`. Counts but does not keep the
+    /// bytes over the cap.
+    fn append(&self, chain: &mut Chain, content: &[u8]) {
+        chain.received += content.len();
+        if chain.received <= self.max_len {
+            chain.content.extend_from_slice(content);
+        }
+    }
+
+    /// Check a complete chain and return its content.
+    fn finish(&self, chain: Chain) -> Result<Vec<u8>, ReassemblyError> {
+        let Chain {
+            total,
+            received,
+            content,
+            ..
+        } = chain;
+        if total > self.max_len {
+            return Err(ReassemblyError::TooLong {
+                total,
+                max: self.max_len,
+            });
+        }
+        if received != total {
+            return Err(ReassemblyError::LengthMismatch { total, received });
+        }
+        Ok(content)
+    }
 }
 
 /// Serialize a frame for transmission.
@@ -747,6 +880,119 @@ mod tests {
         assembled.extend_from_slice(&frame_b.data);
         assert_eq!(assembled, payload);
         assert_eq!(assembled.len(), frag_a.total_len as usize);
+    }
+
+    #[test]
+    fn fragment_content_rejects_a_frame_without_the_fragment_flag() {
+        let frame = data_frame(DataSubtype::SendStaSsid, b"home");
+        assert_eq!(fragment_content(&frame), Err(ParseError::NotFragmented));
+    }
+
+    /// Frame without the fragment flag: a whole payload, or the last
+    /// slice of a chain.
+    fn data_frame(subtype: DataSubtype, data: &[u8]) -> Frame {
+        parse_frame(&build_frame(Type::Data, subtype as u8, 0, data).unwrap()).unwrap()
+    }
+
+    /// Frame with the fragment flag and its length prefix.
+    fn fragment(subtype: DataSubtype, prefix: u16, content: &[u8]) -> Frame {
+        let mut data = prefix.to_le_bytes().to_vec();
+        data.extend_from_slice(content);
+        let mut buf = build_frame(Type::Data, subtype as u8, 0, &data).unwrap();
+        buf[1] |= FC_FRAGMENT;
+        parse_frame(&buf).unwrap()
+    }
+
+    /// Longest SSID the 802.11 spec permits.
+    const LONG_SSID: &[u8; 32] = b"the-longest-network-name-allowed";
+
+    #[test]
+    fn reassembler_joins_three_fragments_with_a_shrinking_prefix() {
+        let ssid = DataSubtype::SendStaSsid;
+        let mut r = Reassembler::new(64);
+        assert_eq!(r.push(&fragment(ssid, 32, &LONG_SSID[..14])), Ok(None));
+        assert_eq!(r.push(&fragment(ssid, 18, &LONG_SSID[14..28])), Ok(None));
+        assert_eq!(
+            r.push(&data_frame(ssid, &LONG_SSID[28..])),
+            Ok(Some(LONG_SSID.to_vec()))
+        );
+    }
+
+    #[test]
+    fn reassembler_joins_three_fragments_with_a_constant_prefix() {
+        let ssid = DataSubtype::SendStaSsid;
+        let mut r = Reassembler::new(64);
+        assert_eq!(r.push(&fragment(ssid, 32, &LONG_SSID[..14])), Ok(None));
+        assert_eq!(r.push(&fragment(ssid, 32, &LONG_SSID[14..28])), Ok(None));
+        assert_eq!(
+            r.push(&data_frame(ssid, &LONG_SSID[28..])),
+            Ok(Some(LONG_SSID.to_vec()))
+        );
+    }
+
+    #[test]
+    fn reassembler_returns_a_whole_frame_at_once() {
+        let mut r = Reassembler::new(64);
+        assert_eq!(
+            r.push(&data_frame(DataSubtype::SendStaSsid, b"home")),
+            Ok(Some(b"home".to_vec()))
+        );
+    }
+
+    #[test]
+    fn reassembler_refuses_a_chain_over_the_cap() {
+        let psk = DataSubtype::SendStaPassword;
+        let mut r = Reassembler::new(8);
+        assert_eq!(r.push(&fragment(psk, 9, b"12345")), Ok(None));
+        assert_eq!(
+            r.push(&data_frame(psk, b"6789")),
+            Err(ReassemblyError::TooLong { total: 9, max: 8 })
+        );
+        assert_eq!(r.push(&data_frame(psk, b"abc")), Ok(Some(b"abc".to_vec())));
+    }
+
+    #[test]
+    fn reassembler_refuses_a_chain_with_a_missing_slice() {
+        let ssid = DataSubtype::SendStaSsid;
+        let mut r = Reassembler::new(64);
+        assert_eq!(r.push(&fragment(ssid, 32, &LONG_SSID[..14])), Ok(None));
+        assert_eq!(
+            r.push(&data_frame(ssid, &LONG_SSID[28..])),
+            Err(ReassemblyError::LengthMismatch {
+                total: 32,
+                received: 18,
+            })
+        );
+    }
+
+    #[test]
+    fn reassembler_keeps_the_chain_across_a_whole_frame_of_another_kind() {
+        let mut r = Reassembler::new(64);
+        let ssid = DataSubtype::SendStaSsid;
+        assert_eq!(r.push(&fragment(ssid, 8, b"home")), Ok(None));
+        assert_eq!(
+            r.push(&data_frame(DataSubtype::SendStaPassword, b"passw0rd")),
+            Ok(Some(b"passw0rd".to_vec()))
+        );
+        assert_eq!(
+            r.push(&data_frame(ssid, b"-lan")),
+            Ok(Some(b"home-lan".to_vec()))
+        );
+    }
+
+    #[test]
+    fn reassembler_starts_again_on_a_fragment_of_another_kind() {
+        let psk = DataSubtype::SendStaPassword;
+        let mut r = Reassembler::new(64);
+        assert_eq!(
+            r.push(&fragment(DataSubtype::SendStaSsid, 8, b"home")),
+            Ok(None)
+        );
+        assert_eq!(r.push(&fragment(psk, 8, b"pass")), Ok(None));
+        assert_eq!(
+            r.push(&data_frame(psk, b"w0rd")),
+            Ok(Some(b"passw0rd".to_vec()))
+        );
     }
 
     #[test]

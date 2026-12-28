@@ -1193,10 +1193,7 @@ async fn handle_post_head_offsets(socket: &mut TcpSocket<'_>, body: &str) -> Res
             return write_text(socket, 400, &body).await;
         }
     };
-    let firmware_offsets = crate::head::HeadOffsets {
-        yaw_offset_deg: offsets.yaw_offset_deg,
-        tilt_offset_deg: offsets.tilt_offset_deg,
-    };
+    let firmware_offsets = crate::head::HeadOffsets::from(offsets);
     crate::head::OFFSETS_SIGNAL.signal(firmware_offsets);
     // Also publish to the read-back cache directly so an immediate
     // `GET /head/offsets` from the same client doesn't lag behind
@@ -1724,14 +1721,12 @@ async fn mcp_dispatch_tool(id: i64, tool: &str, arguments: &str) -> String {
             // Trigger the camera-task capture path; the actual SD
             // write happens out-of-band ~200–500 ms later. The MCP
             // client polls `GET /camera/snapshot` to retrieve it.
-            crate::camera::CAMERA_CAPTURE_REQUEST.signal(());
-            defmt::info!("mcp: take_photo → camera capture queued");
-            render_success(
-                id,
-                &render_tool_text_result(
-                    r#"{"url":"/camera/snapshot","format":"rgb565be","width":320,"height":240,"note":"available within ~500ms"}"#,
-                ),
-            )
+            let frame_seq = crate::camera::request_capture();
+            defmt::info!("mcp: take_photo → camera capture {=u32} queued", frame_seq);
+            let body = format!(
+                r#"{{"url":"/camera/snapshot","format":"rgb565be","width":320,"height":240,"frame_seq":{frame_seq},"note":"fetch until X-Frame-Seq is frame_seq or higher, usually within 500 ms"}}"#
+            );
+            render_success(id, &render_tool_text_result(&body))
         }
         "sleep" => {
             crate::sleep::SLEEP_SIGNAL.signal(crate::sleep::SleepState::Sleeping);
@@ -1831,10 +1826,7 @@ async fn mcp_dispatch_tool(id: i64, tool: &str, arguments: &str) -> String {
         }
         "set_head_offsets" => match json::parse_head_offsets(arguments) {
             Ok(offsets) => {
-                let firmware_offsets = crate::head::HeadOffsets {
-                    yaw_offset_deg: offsets.yaw_offset_deg,
-                    tilt_offset_deg: offsets.tilt_offset_deg,
-                };
+                let firmware_offsets = crate::head::HeadOffsets::from(offsets);
                 crate::head::OFFSETS_SIGNAL.signal(firmware_offsets);
                 crate::head::OFFSETS_CACHE.lock(|cell| cell.set(firmware_offsets));
                 let _ = crate::runtime_store::update_head_offsets(firmware_offsets).await;
@@ -1931,7 +1923,7 @@ fn render_reminders_json(
     use core::fmt::Write as _;
     let mut out = String::new();
     out.push_str(r#"{"reminders":["#);
-    let now = embassy_time::Instant::now();
+    let now_ms = embassy_time::Instant::now().as_millis();
     for (idx, r) in list.iter().enumerate() {
         if idx > 0 {
             out.push(',');
@@ -1940,7 +1932,7 @@ fn render_reminders_json(
         // "fires in N seconds" so the operator-facing surface stays
         // shielded from boot-relative ticks. Saturating subtraction
         // keeps already-due reminders at 0 instead of underflowing.
-        let remaining_secs = r.deadline.saturating_duration_since(now).as_secs();
+        let remaining_secs = r.deadline_ms.saturating_sub(now_ms) / 1000;
         // Discriminate by which field is present: `phrase` for the
         // Speak action (current `create_reminder` shape, preserved for
         // backward compatibility with existing dashboard JS), `motion`
@@ -2045,30 +2037,35 @@ async fn handle_post_camera_mode(socket: &mut TcpSocket<'_>, body: &str) -> Resu
 /// before-first-capture state). The interaction model is "POST
 /// /camera/capture → wait a moment → GET /camera/snapshot" — the
 /// snapshot endpoint always reads the SD copy rather than holding a
-/// live frame in RAM.
+/// live frame in RAM. `X-Frame-Seq` carries the capture number, so a
+/// client can tell the new photo from the previous one.
 async fn handle_get_camera_snapshot(socket: &mut TcpSocket<'_>) -> Result<(), HttpError> {
-    let frame =
-        match crate::storage::with_storage(crate::storage::FirmwareStorage::read_capture).await {
-            Some(Ok(Some(frame))) => frame,
-            Some(Ok(None)) => {
-                return write_text(
-                    socket,
-                    404,
-                    "no capture available — POST /camera/capture first\n",
-                )
-                .await;
-            }
-            Some(Err(e)) => {
-                defmt::warn!(
-                    "http: GET /camera/snapshot SD read failed ({})",
-                    defmt::Debug2Format(&e)
-                );
-                return write_text(socket, 503, "SD read failed\n").await;
-            }
-            None => {
-                return write_text(socket, 503, "storage unavailable\n").await;
-            }
-        };
+    let stored = crate::storage::with_storage(|s| {
+        s.read_capture()
+            .map(|frame| frame.map(|f| (f, crate::camera::stored_capture())))
+    })
+    .await;
+    let (frame, seq) = match stored {
+        Some(Ok(Some(stored))) => stored,
+        Some(Ok(None)) => {
+            return write_text(
+                socket,
+                404,
+                "no capture available — POST /camera/capture first\n",
+            )
+            .await;
+        }
+        Some(Err(e)) => {
+            defmt::warn!(
+                "http: GET /camera/snapshot SD read failed ({})",
+                defmt::Debug2Format(&e)
+            );
+            return write_text(socket, 503, "SD read failed\n").await;
+        }
+        None => {
+            return write_text(socket, 503, "storage unavailable\n").await;
+        }
+    };
     // Frame layout headers let an MCP / curl client know exactly
     // what the byte stream is without a separate descriptor. Format
     // is fixed: 320 × 240 RGB565 big-endian, 153 600 bytes total —
@@ -2076,6 +2073,7 @@ async fn handle_get_camera_snapshot(socket: &mut TcpSocket<'_>) -> Result<(), Ht
     let header = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
          X-Frame-Format: rgb565be\r\nX-Frame-Width: 320\r\nX-Frame-Height: 240\r\n\
+         X-Frame-Seq: {seq}\r\n\
          Content-Length: {len}\r\nConnection: close\r\n\r\n",
         len = frame.len(),
     );
@@ -2102,8 +2100,8 @@ async fn handle_post_camera_capture(socket: &mut TcpSocket<'_>) -> Result<(), Ht
 }
 
 /// Cap on the OTA request body. Sized for the SCFW header (12) +
-/// the worst-case payload (`MAX_OTA_PAYLOAD_BYTES`) + the signature
-/// (64). Bigger requests get a `413` before any allocation happens
+/// the worst-case payload (`MAX_OTA_PAYLOAD_BYTES`) + the signatures
+/// (7,920). Bigger requests get a `413` before any allocation happens
 /// — defends the worker against a malicious operator hammering the
 /// PSRAM allocator.
 const MAX_OTA_REQUEST_BYTES: usize = stackchan_net::ota::OTA_HEADER_LEN

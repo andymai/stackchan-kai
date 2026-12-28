@@ -2252,13 +2252,28 @@ mod tests {
     }
 
     #[test]
-    fn head_offsets_rejects_nan() {
-        // JSON has no NaN literal, but our `parse_f32` accepts whatever
-        // the JSON number scanner returns; the validator must still
-        // reject non-finite parsed values.
-        let body = r#"{"yaw_offset_deg":0.0,"tilt_offset_deg":0.0}"#;
-        // Sanity check the happy path before stress-testing.
-        assert!(parse_head_offsets(body).is_ok());
+    fn head_offsets_rejects_non_finite() {
+        // JSON has no NaN or infinity literal, but `1e400` overflows
+        // to infinity.
+        for body in [
+            r#"{"yaw_offset_deg":1e400,"tilt_offset_deg":0.0}"#,
+            r#"{"yaw_offset_deg":-1e400,"tilt_offset_deg":0.0}"#,
+            r#"{"yaw_offset_deg":0.0,"tilt_offset_deg":1e400}"#,
+            r#"{"yaw_offset_deg":0.0,"tilt_offset_deg":-1e400}"#,
+        ] {
+            assert!(
+                matches!(parse_head_offsets(body), Err(JsonError::BadValue)),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn head_offsets_accepts_the_limit() {
+        let offsets =
+            parse_head_offsets(r#"{"yaw_offset_deg":30.0,"tilt_offset_deg":-30.0}"#).unwrap();
+        assert!((offsets.yaw_offset_deg - 30.0).abs() < f32::EPSILON);
+        assert!((offsets.tilt_offset_deg + 30.0).abs() < f32::EPSILON);
     }
 
     #[test]

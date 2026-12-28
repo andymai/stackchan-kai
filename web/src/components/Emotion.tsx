@@ -42,12 +42,13 @@ export function Emotion() {
       <div class="btn-row">
         <For each={EMOTIONS}>
           {(name) => (
-            <button onClick={() => send(name)} data-emotion={name}>
+            <button type="button" onClick={() => send(name)} data-emotion={name}>
               {name.charAt(0).toUpperCase() + name.slice(1)}
             </button>
           )}
         </For>
         <button
+          type="button"
           class="btn-primary"
           style="margin-left:auto"
           onClick={resetEmotion}

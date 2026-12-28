@@ -43,7 +43,7 @@ beats pulling a full HTTP framework into the firmware target.
 | POST   | `/look-at-point` | Aim head + eyes at a 3D point with hold timer       |
 | POST   | `/face-target`   | Aim head + eyes at a point in the camera frame with hold timer |
 | POST   | `/reset`         | Clear active emotion / look-at hold                 |
-| POST   | `/sleep`         | Sleep mode: eyes shut, LEDs dark; empty body        |
+| POST   | `/sleep`         | Sleep mode: eyes shut, LEDs dark, head limp, only critical sound; empty body |
 | POST   | `/wake`          | End sleep; empty body. A touch or a short press on the power button does the same |
 | POST   | `/speak`         | Play a baked phrase / chirp through the speaker      |
 | POST   | `/listen`        | Open a 3-second listen window — Ear decorator + ack chirp |
@@ -362,6 +362,13 @@ big-endian); each capture overwrites the previous file. Returns
 and stalls render for ~200 ms during the SPI burst. Mirrored on
 the BLE view service (`8a1c0042-…`).
 
+`GET /camera/snapshot` sends the number of the stored photo in the
+`X-Frame-Seq` header. The first photo after a boot is `1`, and `0` is
+a photo from before the boot, or a photo whose SD write failed. To get
+the new photo, read the number before the capture, and then fetch
+until the number is higher. The MCP tool `take_photo` returns the
+number to wait for as `frame_seq`.
+
 Decode example (Python):
 
 ```python
@@ -572,6 +579,7 @@ stays the same.
 | Code | Where it shows up                                                  |
 |------|---------------------------------------------------------------------|
 | 200  | GET responses, dashboard, successful PUT                            |
+| 202  | POST `/camera/capture` / `/restart` / `/factory-reset` on success   |
 | 204  | POST `/emotion` / `/look-at` / `/reset` / `/volume` / `/mute` on success |
 | 400  | Malformed JSON, missing required fields, unknown field, invalid emotion / phrase / locale, `volume.level > 100`, validation failure on PUT `/settings` |
 | 401  | Missing or wrong bearer token, or no `auth.token` configured on a route that always needs one (see [Auth](#auth)) |

@@ -17,6 +17,7 @@ use alloc::string::String;
 
 use embassy_net::tcp::TcpSocket;
 use embedded_io_async::Write as AsyncWrite;
+use stackchan_net::http_parse::status_reason;
 
 use super::snapshot::{self, AvatarSnapshot};
 
@@ -150,11 +151,16 @@ pub(super) fn state_body(s: AvatarSnapshot) -> String {
     )
 }
 
-/// Serialise the `/sensors` body. `null` for sensors that haven't
-/// produced a sample yet; numbers elsewhere — three decimals for
-/// accel-g, two for gyro-dps and ambient lux, four for the audio-RMS
-/// norm.
+/// Serialise the `/sensors` body.
 pub(super) fn sensors_body(s: snapshot::SensorsSnapshot) -> String {
+    format!("{{{}}}\n", sensor_fields(s))
+}
+
+/// Serialise the fields of one sensor sample, without the braces
+/// around them. `null` for sensors that haven't produced a sample yet;
+/// numbers elsewhere — three decimals for accel-g, two for gyro-dps
+/// and ambient lux, four for the audio-RMS norm.
+fn sensor_fields(s: snapshot::SensorsSnapshot) -> String {
     let imu = s.imu.map_or_else(
         || String::from("null"),
         |i| {
@@ -178,14 +184,14 @@ pub(super) fn sensors_body(s: snapshot::SensorsSnapshot) -> String {
         },
     );
     format!(
-        "{{\"imu\":{imu},\"ambient_lux\":{lux},\"audio_rms\":{rms:.4},\"body_touch\":{body_touch}}}\n",
+        "\"imu\":{imu},\"ambient_lux\":{lux},\"audio_rms\":{rms:.4},\"body_touch\":{body_touch}",
         rms = s.audio_rms,
     )
 }
 
 /// Serialise the rolling sensor-history window as
 /// `{"history":[{ age_secs, imu, ambient_lux, audio_rms, body_touch }, ...]}`.
-/// Each entry's field shape matches [`sensors_body`] so an LLM that
+/// Each entry has the fields of [`sensors_body`], so an LLM that
 /// understands one understands the other. `age_secs` is the
 /// monotonic delta from `now_ms` to the entry's sample time,
 /// saturated at 0 if the sample landed in the same millisecond.
@@ -200,33 +206,10 @@ pub(super) fn sensor_history_body(
             out.push(',');
         }
         let age_secs = now_ms.saturating_sub(entry.uptime_ms) / 1000;
-        let imu = entry.snapshot.imu.map_or_else(
-            || String::from("null"),
-            |i| {
-                let (ax, ay, az) = i.accel_g;
-                let (gx, gy, gz) = i.gyro_dps;
-                format!(
-                    "{{\"accel_g\":[{ax:.3},{ay:.3},{az:.3}],\"gyro_dps\":[{gx:.2},{gy:.2},{gz:.2}]}}"
-                )
-            },
-        );
-        let lux = entry
-            .snapshot
-            .ambient_lux
-            .map_or_else(|| String::from("null"), |l| format!("{l:.2}"));
-        let body_touch = entry.snapshot.body_touch.map_or_else(
-            || String::from("null"),
-            |b| {
-                format!(
-                    "{{\"left\":{},\"centre\":{},\"right\":{}}}",
-                    b.left, b.centre, b.right
-                )
-            },
-        );
         let _ = write!(
             out,
-            "{{\"age_secs\":{age_secs},\"imu\":{imu},\"ambient_lux\":{lux},\"audio_rms\":{rms:.4},\"body_touch\":{body_touch}}}",
-            rms = entry.snapshot.audio_rms,
+            "{{\"age_secs\":{age_secs},{}}}",
+            sensor_fields(entry.snapshot)
         );
     }
     out.push_str("]}\n");
@@ -371,25 +354,6 @@ pub(super) async fn write_dashboard(socket: &mut TcpSocket<'_>) -> Result<(), Ht
         .await
         .map_err(|_| HttpError::Write)?;
     socket.flush().await.map_err(|_| HttpError::Write)
-}
-
-/// Mini status-reason table — only the codes this server emits.
-const fn status_reason(status: u16) -> &'static str {
-    match status {
-        204 => "No Content",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        413 => "Payload Too Large",
-        431 => "Request Header Fields Too Large",
-        500 => "Internal Server Error",
-        503 => "Service Unavailable",
-        // 200 + everything else fall through; the server only emits
-        // codes from this short list, so anything else here is a
-        // programming bug.
-        _ => "OK",
-    }
 }
 
 /// Best-effort: write a status response for a parse-side failure.

@@ -1,11 +1,12 @@
-//! Pose-publication helpers for the firmware's mDNS responder.
+//! Pure logic for the firmware's mDNS responder.
 //!
 //! The DNS encoding itself (`A` / `PTR` / `SRV` / `TXT` records,
 //! socket / multicast plumbing) lives in
 //! `stackchan_firmware::net::mdns` — that side is embassy-bound. The
-//! pure decisions — *should* a fresh announcement go out, and how do
-//! we format the pose values into TXT key/value strings — live here
-//! so they can be host-tested without an esp toolchain.
+//! pure decisions — is an inbound message a query for us, *should* a
+//! fresh announcement go out, and how do we format the pose values
+//! into TXT key/value strings — live here so they can be host-tested
+//! without an esp toolchain.
 //!
 //! ## Wire format
 //!
@@ -129,6 +130,64 @@ pub fn format_pose_kv(key: &str, value_deg: f32) -> Option<heapless::String<POSE
     let mut buf: heapless::String<POSE_KV_CAP> = heapless::String::new();
     write!(buf, "{key}={value_deg:.1}").ok()?;
     Some(buf)
+}
+
+/// What an inbound mDNS message asks this device for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryKind {
+    /// Not a query for us, or malformed.
+    None,
+    /// `A`-record query for `<hostname>.local`.
+    HostA,
+    /// `PTR` query for `_stackchan._tcp.local`.
+    ServicePtr,
+}
+
+/// Classify the first question in `msg`; further questions are
+/// ignored. `HostA` and `ServicePtr` are mutually exclusive given
+/// different QNAMEs and QTYPEs.
+#[must_use]
+pub fn classify_query(msg: &[u8], hostname: &str) -> QueryKind {
+    if msg.len() < 12 {
+        return QueryKind::None;
+    }
+    // QR bit set: a response, not a query.
+    if msg[2] & 0x80 != 0 {
+        return QueryKind::None;
+    }
+    let qdcount = u16::from_be_bytes([msg[4], msg[5]]);
+    if qdcount == 0 {
+        return QueryKind::None;
+    }
+    let Some((qname, after_name)) = read_name(msg, 12) else {
+        return QueryKind::None;
+    };
+    if after_name + 4 > msg.len() {
+        return QueryKind::None;
+    }
+    let qtype = u16::from_be_bytes([msg[after_name], msg[after_name + 1]]);
+
+    // `A` (1) or `ANY` (255) query for our hostname. Avahi resolvers
+    // sometimes follow an SRV resolution with an `ANY` for the host
+    // name; treating `ANY` as host-A here keeps `avahi-browse -r`
+    // resolves from timing out.
+    if (qtype == 1 || qtype == 255) && matches_local_hostname(&qname, hostname) {
+        return QueryKind::HostA;
+    }
+    // `PTR` query for our service type. `ANY` is also a valid mDNS
+    // query type; treat it as service-type if the name matches.
+    if (qtype == 12 || qtype == 255) && qname.eq_ignore_ascii_case("_stackchan._tcp.local") {
+        return QueryKind::ServicePtr;
+    }
+    QueryKind::None
+}
+
+/// Case-insensitive match of `qname` against `<hostname>.local`.
+fn matches_local_hostname(qname: &str, hostname: &str) -> bool {
+    let mut parts = qname.splitn(2, '.');
+    let host = parts.next().unwrap_or("");
+    let tld = parts.next().unwrap_or("");
+    host.eq_ignore_ascii_case(hostname) && tld.eq_ignore_ascii_case("local")
 }
 
 /// Walk a DNS response packet for the leader's TXT record and
@@ -420,6 +479,81 @@ mod tests {
             s.as_str() == "pitch=-60.0" || s.as_str() == "pitch=-59.9",
             "unexpected format: {s:?}"
         );
+    }
+
+    #[test]
+    fn matches_local_hostname_is_case_insensitive() {
+        assert!(matches_local_hostname("stackchan.local", "stackchan"));
+        assert!(matches_local_hostname("StackChan.LOCAL", "stackchan"));
+        assert!(!matches_local_hostname("stackchan.com", "stackchan"));
+        assert!(!matches_local_hostname("not-us.local", "stackchan"));
+    }
+
+    /// Build a minimal DNS query asking for QNAME of QTYPE.
+    fn build_query(qname_labels: &[&[u8]], qtype: u16) -> alloc::vec::Vec<u8> {
+        let mut v: alloc::vec::Vec<u8> = alloc::vec::Vec::new();
+        // Header: id=0, flags=0, qdcount=1, others=0.
+        v.extend_from_slice(&0u16.to_be_bytes());
+        v.extend_from_slice(&0u16.to_be_bytes());
+        v.extend_from_slice(&1u16.to_be_bytes());
+        v.extend_from_slice(&0u16.to_be_bytes());
+        v.extend_from_slice(&0u16.to_be_bytes());
+        v.extend_from_slice(&0u16.to_be_bytes());
+        for l in qname_labels {
+            v.push(u8::try_from(l.len()).unwrap());
+            v.extend_from_slice(l);
+        }
+        v.push(0);
+        v.extend_from_slice(&qtype.to_be_bytes());
+        v.extend_from_slice(&1u16.to_be_bytes()); // CLASS=IN
+        v
+    }
+
+    #[test]
+    fn classify_query_recognises_host_a() {
+        let q = build_query(&[b"stackchan", b"local"], 1);
+        assert_eq!(classify_query(&q, "stackchan"), QueryKind::HostA);
+    }
+
+    #[test]
+    fn classify_query_recognises_service_ptr() {
+        let q = build_query(&[b"_stackchan", b"_tcp", b"local"], 12);
+        assert_eq!(classify_query(&q, "stackchan"), QueryKind::ServicePtr);
+    }
+
+    #[test]
+    fn classify_query_treats_any_as_service_when_name_matches() {
+        let q = build_query(&[b"_stackchan", b"_tcp", b"local"], 255);
+        assert_eq!(classify_query(&q, "stackchan"), QueryKind::ServicePtr);
+    }
+
+    #[test]
+    fn classify_query_treats_any_for_hostname_as_host_a() {
+        // Avahi's `-r` resolve sends ANY for the host name as a
+        // follow-up after SRV resolution; without this match we'd
+        // time out the resolve flow.
+        let q = build_query(&[b"stackchan", b"local"], 255);
+        assert_eq!(classify_query(&q, "stackchan"), QueryKind::HostA);
+    }
+
+    #[test]
+    fn classify_query_rejects_other_hosts() {
+        let q = build_query(&[b"someone-else", b"local"], 1);
+        assert_eq!(classify_query(&q, "stackchan"), QueryKind::None);
+    }
+
+    #[test]
+    fn classify_query_rejects_unknown_qtype_for_host() {
+        // AAAA query for our host — we don't serve IPv6.
+        let q = build_query(&[b"stackchan", b"local"], 28);
+        assert_eq!(classify_query(&q, "stackchan"), QueryKind::None);
+    }
+
+    #[test]
+    fn classify_query_rejects_a_response_that_carries_a_question() {
+        let mut r = build_query(&[b"_stackchan", b"_tcp", b"local"], 12);
+        r[2] = 0x84;
+        assert_eq!(classify_query(&r, "stackchan"), QueryKind::None);
     }
 
     /// Build a synthetic mDNS response packet carrying exactly one

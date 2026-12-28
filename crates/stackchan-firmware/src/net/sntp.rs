@@ -120,7 +120,8 @@ pub async fn sntp_task(stack: Stack<'static>, rtc_bus: SharedI2cBus, servers: Ve
 
 /// Try each configured server in order until one answers within the
 /// per-server timeout. Returns `true` if any answer landed and was
-/// applied to the RTC.
+/// applied to the RTC. A failed RTC write ends the attempt, because
+/// another server's answer cannot repair the I²C bus.
 async fn try_sync_once<B: AsyncI2c>(
     stack: &Stack<'static>,
     socket: &UdpSocket<'_>,
@@ -146,7 +147,7 @@ async fn try_sync_once<B: AsyncI2c>(
         .await
         {
             Ok(Ok(unix_secs)) => {
-                let dt = unix_to_datetime(unix_secs);
+                let dt = DateTime::from_unix_secs(unix_secs);
                 match rtc.write_datetime(dt).await {
                     Ok(()) => {
                         defmt::info!(
@@ -163,6 +164,7 @@ async fn try_sync_once<B: AsyncI2c>(
                     }
                     Err(e) => {
                         defmt::warn!("sntp: BM8563 write failed ({})", defmt::Debug2Format(&e));
+                        return false;
                     }
                 }
             }
@@ -234,109 +236,5 @@ async fn resolve(stack: &Stack<'static>, host: &str) -> Option<embassy_net::Ipv4
 async fn park_forever() -> ! {
     loop {
         Timer::after(Duration::from_secs(3600)).await;
-    }
-}
-
-/// Convert a Unix timestamp into a Gregorian UTC `DateTime` for the
-/// BM8563 driver. Algorithm is the canonical "days-from-epoch +
-/// month-length table" walk; valid for `1970-01-01` through `2099-12-31`
-/// (the BM8563 itself is constrained to the same window via its
-/// `CENTURY` flag).
-fn unix_to_datetime(unix_secs: u32) -> DateTime {
-    const SECS_PER_DAY: u32 = 86_400;
-    let days = unix_secs / SECS_PER_DAY;
-    let secs = unix_secs % SECS_PER_DAY;
-    let hours = (secs / 3_600) as u8;
-    let minutes = ((secs % 3_600) / 60) as u8;
-    let seconds = (secs % 60) as u8;
-    // 1970-01-01 was a Thursday.
-    let weekday = ((days + 4) % 7) as u8;
-
-    let (year, month, day) = days_to_ymd(days);
-    DateTime {
-        year,
-        month,
-        day,
-        weekday,
-        hours,
-        minutes,
-        seconds,
-    }
-}
-
-/// Walk forward from 1970-01-01 by whole years then months until the
-/// day-of-year remainder fits inside a single month.
-fn days_to_ymd(mut days: u32) -> (u16, u8, u8) {
-    let mut year: u16 = 1970;
-    loop {
-        let in_year = if is_leap(year) { 366 } else { 365 };
-        if days < in_year {
-            break;
-        }
-        days -= in_year;
-        year += 1;
-    }
-    let mut month: u8 = 1;
-    loop {
-        let dim = u32::from(days_in_month(year, month));
-        if days < dim {
-            break;
-        }
-        days -= dim;
-        month += 1;
-    }
-    // After the month walk above, `days` is in `0..31` so the cast
-    // is in-range — annotated with `clippy::cast_possible_truncation`
-    // to acknowledge the lint without weakening it crate-wide.
-    #[allow(clippy::cast_possible_truncation)]
-    let day = (days + 1) as u8;
-    (year, month, day)
-}
-
-/// Standard Gregorian leap-year rule.
-const fn is_leap(year: u16) -> bool {
-    (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
-}
-
-/// Days in the given Gregorian month. February honours `is_leap`.
-const fn days_in_month(year: u16, month: u8) -> u8 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if is_leap(year) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unix_epoch_is_thursday_1970_01_01() {
-        let dt = unix_to_datetime(0);
-        assert_eq!(dt.year, 1970);
-        assert_eq!(dt.month, 1);
-        assert_eq!(dt.day, 1);
-        assert_eq!(dt.weekday, 4); // Thursday
-        assert_eq!(dt.hours, 0);
-        assert_eq!(dt.minutes, 0);
-        assert_eq!(dt.seconds, 0);
-    }
-
-    #[test]
-    fn handles_leap_years() {
-        // 2020-03-01 was a Sunday: 1583107200 unix seconds.
-        let dt = unix_to_datetime(1_583_107_200);
-        assert_eq!(dt.year, 2020);
-        assert_eq!(dt.month, 3);
-        assert_eq!(dt.day, 1);
-        assert_eq!(dt.weekday, 0);
     }
 }

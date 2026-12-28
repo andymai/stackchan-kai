@@ -28,6 +28,7 @@ export function Palette() {
         <For each={PALETTES}>
           {(name) => (
             <button
+              type="button"
               onClick={() => void send(name)}
               style={selected() === name ? "border-color:var(--accent)" : ""}
               data-palette={name}

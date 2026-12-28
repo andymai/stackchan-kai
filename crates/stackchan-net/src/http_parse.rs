@@ -1,4 +1,4 @@
-//! Byte-level helpers for the firmware's HTTP request parser.
+//! Byte-level helpers for the firmware's HTTP server and clients.
 //!
 //! These live here (not in `stackchan-firmware`) so they get host-side
 //! `cargo test` coverage. The firmware crate compiles only for
@@ -9,8 +9,9 @@
 //!
 //! Functions here are deliberately small and protocol-specific
 //! (`header_block`, `parse_content_length`, `parse_bearer_token`,
-//! `ct_eq`) plus a few generic byte helpers the firmware currently uses
-//! (`find_subsequence`, `split_once`, `trim_ascii`). The firmware's
+//! `ct_eq`, `status_reason`, [`BodyLimit`]) plus a few generic byte
+//! helpers the firmware currently uses (`find_subsequence`,
+//! `split_once`, `trim_ascii`). The firmware's
 //! `net::http` module owns the higher-level state machine and maps
 //! [`ParseError`] into its own `HttpError` surface.
 
@@ -47,6 +48,18 @@ pub fn header_block(request: &[u8], line_end: usize, header_end: usize) -> &[u8]
 /// [`ParseError`] when a `Content-Length` header is present but
 /// can't be parsed as `usize`.
 pub fn parse_content_length(headers: &[u8]) -> Result<usize, ParseError> {
+    declared_content_length(headers).map(Option::unwrap_or_default)
+}
+
+/// [`parse_content_length`], but with `None` for an absent header.
+///
+/// A client needs the difference: a declared `0` is an empty body, and
+/// a response without the header ends when the peer closes.
+///
+/// # Errors
+///
+/// See [`parse_content_length`].
+pub fn declared_content_length(headers: &[u8]) -> Result<Option<usize>, ParseError> {
     for line in headers.split(|&b| b == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         let Some((name, value)) = split_once(line, b':') else {
@@ -63,9 +76,62 @@ pub fn parse_content_length(headers: &[u8]) -> Result<usize, ParseError> {
             return Err(ParseError);
         }
         let s = core::str::from_utf8(value).map_err(|_| ParseError)?;
-        return s.parse::<usize>().map_err(|_| ParseError);
+        return s.parse::<usize>().map(Some).map_err(|_| ParseError);
     }
-    Ok(0)
+    Ok(None)
+}
+
+/// Whether `target` can go into a request line as a path on the
+/// connected host (RFC 9112 §3.2.1, origin-form).
+#[must_use]
+pub fn is_origin_form(target: &str) -> bool {
+    target.starts_with('/') && target.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// How many bytes of a response body a client reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BodyLimit {
+    /// `Content-Length`, or `None` when the body ends at the close of
+    /// the connection.
+    declared: Option<usize>,
+    /// Largest body that the client keeps.
+    cap: usize,
+}
+
+impl BodyLimit {
+    /// First allocation for a body of unknown length.
+    const UNKNOWN_LEN_ALLOC: usize = 64 * 1024;
+
+    /// Limit for the body that follows the response `headers`.
+    ///
+    /// # Errors
+    ///
+    /// See [`parse_content_length`].
+    pub fn new(headers: &[u8], cap: usize) -> Result<Self, ParseError> {
+        declared_content_length(headers).map(|declared| Self { declared, cap })
+    }
+
+    /// Stop after this many bytes, or at the close of the connection.
+    #[must_use]
+    pub fn max_len(&self) -> usize {
+        self.declared.unwrap_or(self.cap).min(self.cap)
+    }
+
+    /// Buffer size to allocate before the first read.
+    #[must_use]
+    pub fn first_alloc(&self) -> usize {
+        self.declared
+            .unwrap_or(Self::UNKNOWN_LEN_ALLOC)
+            .min(self.cap)
+    }
+
+    /// Whether the client dropped a part of the body after it read
+    /// `received` bytes. For a body of unknown length, a body that
+    /// fills the cap counts as cut.
+    #[must_use]
+    pub fn is_cut(&self, received: usize) -> bool {
+        received >= self.max_len() && self.declared.is_none_or(|len| len > self.cap)
+    }
 }
 
 /// Parse the `Authorization: Bearer <token>` header value out of a
@@ -114,6 +180,28 @@ pub fn parse_bearer_token(headers: &[u8]) -> Option<&str> {
         return core::str::from_utf8(token).ok();
     }
     None
+}
+
+/// Reason phrase for the status line of a response.
+///
+/// Covers the codes that the server passes to its general response
+/// writers. `204` and `401` have writers of their own.
+#[must_use]
+pub const fn status_reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        202 => "Accepted",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        409 => "Conflict",
+        413 => "Payload Too Large",
+        431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        _ => "Unknown",
+    }
 }
 
 /// Constant-time byte comparison.
@@ -267,6 +355,100 @@ mod tests {
     }
 
     #[test]
+    fn declared_content_length_tells_absent_from_zero() {
+        assert_eq!(
+            declared_content_length(b"HTTP/1.1 204 No Content\r\ncontent-length: 0\r\n\r\n"),
+            Ok(Some(0))
+        );
+        assert_eq!(
+            declared_content_length(b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n\r\n"),
+            Ok(None)
+        );
+        assert_eq!(
+            declared_content_length(b"HTTP/1.1 200 OK\r\nContent-Lengthful: 42\r\n\r\n"),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn origin_form_is_a_path_without_a_host() {
+        assert!(is_origin_form("/v1/audio/abc123"));
+        assert!(is_origin_form("/v1/audio?id=abc123"));
+        assert!(!is_origin_form("http://192.168.1.10:8080/v1/audio/abc123"));
+        assert!(!is_origin_form("v1/audio/abc123"));
+        assert!(!is_origin_form(""));
+    }
+
+    #[test]
+    fn origin_form_cannot_end_the_request_line() {
+        assert!(!is_origin_form("/v1/audio HTTP/1.1"));
+        assert!(!is_origin_form("/v1/audio\r\nX-Session-Id: 1"));
+    }
+
+    /// Cap that the audio clients use.
+    const CAP: usize = 1024 * 1024;
+
+    #[test]
+    fn body_without_a_length_can_fill_the_cap() {
+        let limit = BodyLimit {
+            declared: None,
+            cap: CAP,
+        };
+        assert_eq!(limit.max_len(), CAP);
+        assert_eq!(limit.first_alloc(), 64 * 1024);
+        assert!(!limit.is_cut(200_000));
+        assert!(limit.is_cut(CAP));
+    }
+
+    #[test]
+    fn body_without_a_length_respects_a_small_cap() {
+        let limit = BodyLimit {
+            declared: None,
+            cap: 1000,
+        };
+        assert_eq!(limit.max_len(), 1000);
+        assert_eq!(limit.first_alloc(), 1000);
+    }
+
+    #[test]
+    fn body_with_a_length_stops_at_that_length() {
+        let limit = BodyLimit {
+            declared: Some(42),
+            cap: CAP,
+        };
+        assert_eq!(limit.max_len(), 42);
+        assert_eq!(limit.first_alloc(), 42);
+        assert!(!limit.is_cut(42));
+    }
+
+    #[test]
+    fn body_over_the_cap_is_cut() {
+        let limit = BodyLimit {
+            declared: Some(42),
+            cap: 40,
+        };
+        assert_eq!(limit.max_len(), 40);
+        assert_eq!(limit.first_alloc(), 40);
+        assert!(limit.is_cut(40));
+        assert!(!limit.is_cut(12));
+    }
+
+    #[test]
+    fn body_limit_takes_the_length_from_the_headers() {
+        assert_eq!(
+            BodyLimit::new(b"HTTP/1.1 200 OK\r\nContent-Length: 42\r\n\r\n", CAP),
+            Ok(BodyLimit {
+                declared: Some(42),
+                cap: CAP,
+            })
+        );
+        assert_eq!(
+            BodyLimit::new(b"HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\n", CAP),
+            Err(ParseError)
+        );
+    }
+
+    #[test]
     fn bearer_token_extracts_value() {
         let headers = b"Host: stackchan.local\r\nAuthorization: Bearer abc123\r\n";
         assert_eq!(parse_bearer_token(headers), Some("abc123"));
@@ -321,6 +503,30 @@ mod tests {
         // space) is malformed — keep scanning rather than bailing.
         let headers = b"Authorization: malformed\r\nAuthorization: Bearer ok\r\n";
         assert_eq!(parse_bearer_token(headers), Some("ok"));
+    }
+
+    #[test]
+    fn status_reason_names_each_status_the_server_sends() {
+        for (status, reason) in [
+            (200, "OK"),
+            (202, "Accepted"),
+            (400, "Bad Request"),
+            (403, "Forbidden"),
+            (404, "Not Found"),
+            (405, "Method Not Allowed"),
+            (409, "Conflict"),
+            (413, "Payload Too Large"),
+            (431, "Request Header Fields Too Large"),
+            (500, "Internal Server Error"),
+            (503, "Service Unavailable"),
+        ] {
+            assert_eq!(status_reason(status), reason, "status {status}");
+        }
+    }
+
+    #[test]
+    fn status_reason_does_not_call_an_unknown_status_ok() {
+        assert_eq!(status_reason(418), "Unknown");
     }
 
     #[test]

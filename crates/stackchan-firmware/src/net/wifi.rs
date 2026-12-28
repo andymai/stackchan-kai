@@ -2,18 +2,16 @@
 //!
 //! Owns the [`WifiController`] for the duration of the firmware run.
 //! On boot, checks the SSID from [`stackchan_net::WifiConfig`] — an
-//! empty value means "no Wi-Fi configured", and the task parks on
-//! [`WIFI_RECONFIG`] so a later BLE provisioning write or HTTP `PUT
-//! /settings` can hand it credentials without a reboot. With a
-//! non-empty SSID it configures station mode, attempts to connect,
-//! and on disconnection retries with exponential backoff.
+//! empty value means "no Wi-Fi configured", and the task parks. BLE
+//! runs on such a boot, and its provisioning service restarts the
+//! device after it stores an SSID. With a non-empty SSID the task
+//! configures station mode, attempts to connect, and on disconnection
+//! retries with exponential backoff.
 //!
-//! Soft reconfig: when [`WIFI_RECONFIG`] fires (from the BLE
-//! provisioning service or `PUT /settings`), the task drops the
-//! current link, swaps creds, and re-enters the connect loop. The
-//! HTTP server's settings handler used to return
-//! `{"reboot_required": true}` for a Wi-Fi change; with this signal
-//! wired up the user-visible recovery is just a brief link blip.
+//! Soft reconfig: when [`WIFI_RECONFIG`] fires (from HTTP `PUT
+//! /settings`), the task drops the current link, swaps creds, and
+//! re-enters the connect loop, so the user sees only a brief link
+//! blip.
 
 use alloc::string::String;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -23,21 +21,24 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Watch;
 use embassy_time::{Duration, Timer};
-use esp_radio::wifi::{ClientConfig, ModeConfig, WifiController, WifiEvent};
+use esp_radio::wifi::{
+    ClientConfig, InternalWifiError, ModeConfig, WifiController, WifiError, WifiEvent,
+};
 
 /// Number of independent receivers the [`WIFI_LINK_WATCH`] supports.
 ///
-/// Active consumers today: SNTP, mDNS, `agent_sidecar`,
-/// `audio_debug`, `BluFi` GATT — five. The pool carries three slots
-/// of headroom so the next consumer wired in doesn't silently fall
-/// through the `WIFI_LINK_WATCH.receiver()` `None` branch and
-/// disable itself with no diagnostic. Each slot is one generation
+/// Active consumers today: SNTP, `agent_sidecar`, `audio_debug`,
+/// `voicevox` — four. The pool carries four slots of headroom so the
+/// next consumer wired in doesn't silently fall through the
+/// `WIFI_LINK_WATCH.receiver()` `None` branch and disable itself
+/// with no diagnostic. Each slot is one generation
 /// counter, so the cost of over-provisioning is bytes, not
 /// behaviour. Bump again if the active count ever crosses eight.
 pub const WIFI_LINK_WATCH_RECEIVERS: usize = 8;
 
-/// Public link-state watch — downstream tasks (SNTP, mDNS, …) take a
-/// receiver each and loop on `.changed()` to gate their own work.
+/// Public link-state watch — downstream tasks (SNTP, `voicevox`, …)
+/// take a receiver each and loop on `.changed()` to gate their own
+/// work.
 ///
 /// Was a `Signal<…, WifiLinkState>` until 2026-05; embassy's `Signal`
 /// stores only one waker, so two tasks awaiting the same `Signal`
@@ -63,12 +64,10 @@ pub static LINK_READY: AtomicBool = AtomicBool::new(false);
 
 /// Soft-reconfig signal — replace the active Wi-Fi credentials.
 ///
-/// Producers: HTTP `PUT /settings` (after a successful SD writeback)
-/// and the BLE provisioning service (after a writable SSID/PSK
-/// characteristic write). The wifi task is the single consumer; new
-/// values overwrite older pending ones (latest-wins) before the task
-/// actually picks them up, which is the right semantics if a user
-/// retries provisioning rapidly.
+/// Producer: HTTP `PUT /settings` (after a successful SD writeback).
+/// The wifi task is the single consumer; new values overwrite older
+/// pending ones (latest-wins) before the task actually picks them up,
+/// which is the right semantics if a user retries rapidly.
 pub static WIFI_RECONFIG: Signal<CriticalSectionRawMutex, WifiCreds> = Signal::new();
 
 /// Credentials handed to [`WIFI_RECONFIG`].
@@ -96,10 +95,13 @@ pub enum WifiLinkState {
 /// Backoff schedule for connect retries. Saturates at the last entry.
 const RETRY_BACKOFF_MS: [u64; 5] = [1_000, 2_000, 5_000, 10_000, 30_000];
 
+/// Wait before the next `set_config` while the radio still ends a
+/// connect attempt.
+const SET_CONFIG_RETRY_MS: u64 = 200;
+
 /// Wi-Fi station task entry point. Owns the [`WifiController`] for
 /// the firmware lifetime. Empty SSID parks on [`WIFI_RECONFIG`] —
-/// the avatar runs offline-first; a later BLE provisioning write or
-/// `PUT /settings` wakes the task without a reboot.
+/// the avatar runs offline-first.
 ///
 /// The task never returns: the embassy-net runner shares a
 /// `WifiDevice` borrowed from the same controller, and dropping the
@@ -133,14 +135,28 @@ pub async fn wifi_task(
         let client_cfg = ClientConfig::default()
             .with_ssid(creds.ssid.clone())
             .with_password(creds.psk.clone());
-        if let Err(e) = controller.set_config(&ModeConfig::Client(client_cfg)) {
-            defmt::error!(
-                "wifi: set_config rejected ({}); waiting for next provisioning",
-                defmt::Debug2Format(&e)
-            );
-            WIFI_LINK_WATCH.sender().send(WifiLinkState::Disconnected);
-            creds = WIFI_RECONFIG.wait().await;
-            continue;
+        match controller.set_config(&ModeConfig::Client(client_cfg)) {
+            Ok(()) => {}
+            Err(WifiError::InternalError(InternalWifiError::State)) => {
+                defmt::warn!(
+                    "wifi: radio still busy with a connect attempt; set_config again in {=u64} ms",
+                    SET_CONFIG_RETRY_MS
+                );
+                Timer::after(Duration::from_millis(SET_CONFIG_RETRY_MS)).await;
+                if let Some(newer) = WIFI_RECONFIG.try_take() {
+                    creds = newer;
+                }
+                continue;
+            }
+            Err(e) => {
+                defmt::error!(
+                    "wifi: set_config rejected ({}); waiting for new credentials",
+                    defmt::Debug2Format(&e)
+                );
+                WIFI_LINK_WATCH.sender().send(WifiLinkState::Disconnected);
+                creds = WIFI_RECONFIG.wait().await;
+                continue;
+            }
         }
         if !started {
             if let Err(e) = controller.start_async().await {
@@ -252,11 +268,17 @@ async fn run_connect_loop(controller: &mut WifiController<'static>, ssid: &str) 
                     "wifi: reconfig during connect attempt (new ssid={=str})",
                     new_creds.ssid.as_str()
                 );
-                // The connect attempt may still be in flight in the
-                // radio; the outer loop's `set_config` + `connect_async`
-                // supersede it. A speculative `disconnect_async` here
-                // would block on a `StaDisconnected` event the radio
-                // may never emit (we never reached `Connected`).
+                // The radio goes on with the connect attempt after the
+                // future is dropped, and refuses `set_config` until the
+                // attempt ends. `disconnect_async` returns early when
+                // the link is not up, so stop the attempt with the
+                // plain call.
+                if let Err(e) = controller.disconnect() {
+                    defmt::warn!(
+                        "wifi: could not stop the connect attempt ({})",
+                        defmt::Debug2Format(&e)
+                    );
+                }
                 return new_creds;
             }
         }

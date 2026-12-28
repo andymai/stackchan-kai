@@ -93,6 +93,7 @@ a [`ConfigError`] up to a panic — it logs and uses defaults.
 | [`blufi`](src/blufi.rs)               | BluFi frame parsing + building for BLE-based Wi-Fi provisioning from the official Espressif provisioning apps |
 | [`esp_now`](src/esp_now.rs)           | ESP-NOW frame envelope (`STKC` magic, version, kind byte, JSON body); body is byte-identical to the corresponding HTTP route so the same payloads work over both transports |
 | [`ota`](src/ota.rs)                   | OTA image header (`SCFW` magic, version, length, Ed25519 and SLH-DSA signature trailer) and host-testable image parser. The on-device verification + partition swap ride on `esp-hal-ota` in the firmware |
+| [`reminders`](src/reminders.rs)       | Pending-reminder list: request checks, ids, and the due reminders in firing order. The embassy task that dispatches them lives in firmware |
 | [`crash_latch`](src/crash_latch.rs)   | Encoder / decoder for the firmware's persistent crash latch (lives in RTC fast RAM across resets; decoded on next boot and written to `/sd/CRASH.LOG`) |
 | [`mdns_pose`](src/mdns_pose.rs)       | Throttling decision + TXT key formatting for the mDNS responder's live `yaw=` / `pitch=` advertisement. The embassy task itself lives in firmware; the pure logic stays here for the host CI test path |
 | [`dance`](src/dance.rs)               | JSON parser for `POST /dance`; the [`DanceScript`] schema and the player modifier live in `stackchan-core` so the player stays driver-agnostic |

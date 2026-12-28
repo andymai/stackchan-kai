@@ -21,9 +21,8 @@
 //! 4. **Provisioning custom service** (`8a1c0010-…`) — writeable SSID
 //!    + PSK characteristics. Writing the PSK commits the staged SSID
 //!    + new PSK through the same atomic SD-writeback path that `PUT
-//!      /settings` uses, then signals
-//!      [`crate::net::wifi::WIFI_RECONFIG`] so the wifi task soft-
-//!      reconnects without a reboot.
+//!      /settings` uses, then restarts the device. BLE runs only on
+//!      a boot without an SSID, so the next boot starts Wi-Fi.
 //! 5. **Audio service** (`8a1c0020-…`) — volume + mute, both
 //!    `read + write + notify`. Writes route through
 //!    [`crate::audio::persist_volume`] / [`crate::audio::persist_mute`]
@@ -73,7 +72,7 @@
 //! security posture at the *commit* boundary matches: a central
 //! that hasn't authenticated can stage credentials in-memory in
 //! its per-connection [`BluFiSession`] but cannot persist them to
-//! SD or trigger a Wi-Fi reconfiguration.
+//! SD or restart the device.
 //!
 //! DIS characteristic types are `heapless::String<N>` rather than
 //! `&'static str` because trouble-host's `AsGatt for &'static str`
@@ -87,7 +86,7 @@
 use alloc::string::String as AString;
 use alloc::vec::Vec;
 use embassy_futures::join::join;
-use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer};
 use heapless::String as HString;
 use heapless::Vec as HVec;
@@ -104,7 +103,6 @@ use crate::audio::AudioPersistOutcome;
 use crate::camera::CAMERA_MODE_SIGNAL;
 use crate::net::http::enqueue_remote_command;
 use crate::net::snapshot;
-use crate::net::wifi::{WIFI_LINK_WATCH, WIFI_RECONFIG, WifiCreds, WifiLinkState};
 use crate::storage::{CONFIG_SNAPSHOT, with_storage};
 
 /// Manufacturer string for DIS. Stack-chan rides the M5Stack CoreS3.
@@ -321,8 +319,7 @@ pub struct ProvisioningService {
     /// Pre-shared key. `write`-only — read access would let any
     /// scanner exfiltrate the network secret. Writing this character-
     /// istic triggers commit: the staged SSID + new PSK are persisted
-    /// to `STACKCHAN.RON`, then `WIFI_RECONFIG` is signaled so the
-    /// wifi task soft-reconnects without a reboot.
+    /// to `STACKCHAN.RON`, then the device restarts.
     #[characteristic(uuid = "8a1c0012-7b3f-4d52-9c6e-5f5ba1e5cf01", write)]
     pub psk: HString<PROV_PSK_CAP>,
 }
@@ -626,18 +623,13 @@ impl WriteHandles {
 /// control frame lands. Dropped at the end of `gatt_events_task` so
 /// the staged PSK never outlives the connection.
 ///
-/// A single in-flight fragment chain (`reasm` + `reasm_subtype`) is
-/// tracked at a time — the official provisioning app sends one
-/// credential per chain. The buffer is reset on completion, on a
-/// subtype switch mid-chain, and (by virtue of per-connection
-/// construction) on disconnect.
+/// `reassembler` tracks one fragment chain at a time — the official
+/// provisioning app sends one credential per chain.
 struct BluFiSession {
     /// `SendStaSsid` payload, decoded as UTF-8. Empty until the
     /// central sends one. Overwritten on each new `SendStaSsid`.
     staged_ssid: HString<PROV_SSID_CAP>,
     /// `SendStaPassword` payload, decoded as UTF-8 (WPA2 ASCII).
-    /// Cleared after successful commit so a long-lived connection
-    /// doesn't hold the secret indefinitely.
     staged_psk: HString<PROV_PSK_CAP>,
     /// `SetWifiOpMode` payload byte if the central has sent one.
     /// Logged for diagnostics; we don't actually switch op-mode
@@ -647,39 +639,9 @@ struct BluFiSession {
     /// notify frames. Wraps at `0xFF` per the `BluFi` spec; the
     /// receiver is responsible for sequence-skew tolerance.
     outbound_seq: u8,
-    /// Push `ReportWifiStatus` to the central on every wifi-link
-    /// transition. Set after the first successful `ConnectToAp`
-    /// commit so the standard provisioning app sees the post-
-    /// reconnect state without polling `GetWifiStatus`.
-    watch_link: bool,
-    /// Last [`blufi::WifiConnState`] reported to the central — via
-    /// the commit-time reply, a `GetWifiStatus` reply, or a watch-
-    /// driven push. Used to suppress duplicate consecutive notifies
-    /// when both `Connecting` and `Disconnected` upstream states map
-    /// to `NotConnected`.
-    last_reported: Option<blufi::WifiConnState>,
-    /// Accumulated content of the in-flight fragment chain. Capacity
-    /// is [`PROV_PSK_CAP`] — the larger of the two staged caps — so a
-    /// chain that claims more is rejected structurally. Empty when no
-    /// chain is in flight.
-    reasm: HVec<u8, PROV_PSK_CAP>,
-    /// Data subtype of the in-flight fragment chain, or `None` when no
-    /// chain is in flight. A frame for a different subtype resets the
-    /// buffer before accumulating.
-    reasm_subtype: Option<u8>,
-}
-
-/// Outcome of feeding one fragment into a [`BluFiSession`] chain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FragmentState {
-    /// The accumulated content has reached the declared total length;
-    /// the buffer holds the complete payload, ready to stage.
-    Complete,
-    /// More fragments are expected before the chain completes.
-    NeedMore,
-    /// The chain was rejected (over-cap or buffer overflow) and the
-    /// buffer has been reset.
-    Aborted,
+    /// Joins a credential that arrives in fragments. Its cap is
+    /// [`PROV_PSK_CAP`], the larger of the two staged caps.
+    reassembler: blufi::Reassembler,
 }
 
 impl BluFiSession {
@@ -690,58 +652,7 @@ impl BluFiSession {
             staged_psk: HString::new(),
             op_mode: None,
             outbound_seq: 0,
-            watch_link: false,
-            last_reported: None,
-            reasm: HVec::new(),
-            reasm_subtype: None,
-        }
-    }
-
-    /// Clear the in-flight fragment chain.
-    fn reset_reasm(&mut self) {
-        self.reasm.clear();
-        self.reasm_subtype = None;
-    }
-
-    /// Feed one fragment's content into the chain for `subtype`.
-    ///
-    /// `total_len` is the chain's declared full content length (from
-    /// the fragmented frame's prefix); `content` is this frame's
-    /// slice. Starting or continuing a chain for a different subtype
-    /// resets the buffer first — only one chain is tracked at a time.
-    ///
-    /// Returns [`FragmentState::Aborted`] (and resets) when the chain
-    /// would exceed [`PROV_PSK_CAP`] or the buffer overflows;
-    /// [`FragmentState::Complete`] once the accumulated length reaches
-    /// `total_len`; otherwise [`FragmentState::NeedMore`].
-    fn push_fragment(&mut self, subtype: u8, total_len: usize, content: &[u8]) -> FragmentState {
-        if self.reasm_subtype != Some(subtype) {
-            self.reset_reasm();
-            self.reasm_subtype = Some(subtype);
-        }
-        if total_len > PROV_PSK_CAP {
-            defmt::warn!(
-                "ble: blufi fragment chain too long (total={=usize} > {=usize}); resetting",
-                total_len,
-                PROV_PSK_CAP
-            );
-            self.reset_reasm();
-            return FragmentState::Aborted;
-        }
-        if self.reasm.extend_from_slice(content).is_err() {
-            defmt::warn!(
-                "ble: blufi fragment buffer overflow (have={=usize} + {=usize}B > {=usize}); resetting",
-                self.reasm.len(),
-                content.len(),
-                PROV_PSK_CAP
-            );
-            self.reset_reasm();
-            return FragmentState::Aborted;
-        }
-        if self.reasm.len() >= total_len {
-            FragmentState::Complete
-        } else {
-            FragmentState::NeedMore
+            reassembler: blufi::Reassembler::new(PROV_PSK_CAP),
         }
     }
 
@@ -760,7 +671,7 @@ impl BluFiSession {
 /// is a straight signal/persist call without re-parsing.
 enum WriteAction {
     /// Provisioning-PSK commit (existing flow): read SSID + PSK back
-    /// from the GATT table, validate, persist, signal Wi-Fi reconfig.
+    /// from the GATT table, validate, persist, restart.
     ProvisioningPsk,
     /// Apply a new volume percentile via [`crate::audio::persist_volume`].
     Volume(u8),
@@ -832,46 +743,12 @@ async fn gatt_events_task<P: PacketPool>(
     // connected. The signal is latest-wins; an aged reply for an
     // expired permission prompt would just confuse the desktop.
     let _ = DESKTOP_OUTBOUND.try_take();
-    let mut link = WIFI_LINK_WATCH.receiver();
-    if link.is_none() {
-        defmt::warn!(
-            "ble: WIFI_LINK_WATCH receiver slot exhausted; BluFi push status disabled this connection"
-        );
-    }
     loop {
-        // Race three sources: GATT events (always), BluFi link
-        // push (only after the central has committed a
-        // `ConnectToAp`), and desktop outbound replies. Selecting on
-        // a non-active link receiver would spin the loop pointlessly
-        // pre-commit, so we still gate that arm. Desktop outbound is
-        // always live — a connected central can issue NUS writes
-        // immediately, and the spec doesn't gate replies on prior
-        // inbound state.
-        let event = {
-            let conn_next = conn.next();
-            let desktop_tx = DESKTOP_OUTBOUND.wait();
-            if let (Some(rx), true) = (link.as_mut(), blufi_session.watch_link) {
-                let link_next = rx.changed();
-                match select3(conn_next, link_next, desktop_tx).await {
-                    Either3::First(event) => event,
-                    Either3::Second(new_state) => {
-                        notify_blufi_link_transition(server, conn, &mut blufi_session, new_state)
-                            .await;
-                        continue;
-                    }
-                    Either3::Third(reply) => {
-                        notify_desktop_outbound(server, conn, &reply).await;
-                        continue;
-                    }
-                }
-            } else {
-                match select(conn_next, desktop_tx).await {
-                    Either::First(event) => event,
-                    Either::Second(reply) => {
-                        notify_desktop_outbound(server, conn, &reply).await;
-                        continue;
-                    }
-                }
+        let event = match select(conn.next(), DESKTOP_OUTBOUND.wait()).await {
+            Either::First(event) => event,
+            Either::Second(reply) => {
+                notify_desktop_outbound(server, conn, &reply).await;
+                continue;
             }
         };
         match event {
@@ -1103,7 +980,8 @@ const fn att_error_for_blufi(err: blufi::ParseError) -> AttErrorCode {
         }
         blufi::ParseError::BadCrc
         | blufi::ParseError::UnknownType
-        | blufi::ParseError::FragmentTooShort => AttErrorCode::VALUE_NOT_ALLOWED,
+        | blufi::ParseError::FragmentTooShort
+        | blufi::ParseError::NotFragmented => AttErrorCode::VALUE_NOT_ALLOWED,
     }
 }
 
@@ -1246,15 +1124,7 @@ fn warn_drop_fragment(frame: &blufi::Frame) {
 }
 
 /// Feed one `SendStaSsid` / `SendStaPassword` frame through the
-/// reassembler and stage the credential once the chain completes.
-///
-/// A fragmented frame carries a 2-byte total-content-length prefix
-/// ([`blufi::fragment_content`]); its content is accumulated. A
-/// non-fragmented frame is the terminating fragment when a chain for
-/// the same subtype is in flight (its data is appended verbatim —
-/// no prefix), or a standalone single-fragment credential otherwise.
-/// Either way, on completion the assembled bytes go to the matching
-/// `stage_blufi_*` helper and the buffer resets.
+/// reassembler and stage the credential once it is complete.
 ///
 /// Fragmented+encrypted frames are dropped: reassembling ciphertext
 /// is meaningless without the deferred AES-CCM layer, and staging it
@@ -1264,56 +1134,24 @@ fn handle_blufi_credential(
     subtype: blufi::DataSubtype,
     frame: &blufi::Frame,
 ) {
-    if frame.fragmented {
-        if frame.encrypted {
-            warn_drop_fragment(frame);
+    if frame.fragmented && frame.encrypted {
+        warn_drop_fragment(frame);
+        return;
+    }
+    let data = match session.reassembler.push(frame) {
+        Ok(Some(data)) => data,
+        Ok(None) => return,
+        Err(e) => {
+            defmt::warn!(
+                "ble: blufi credential dropped ({})",
+                defmt::Debug2Format(&e)
+            );
             return;
         }
-        let frag = match blufi::fragment_content(frame) {
-            Ok(frag) => frag,
-            Err(e) => {
-                defmt::warn!(
-                    "ble: blufi fragment prefix malformed ({}); dropping",
-                    defmt::Debug2Format(&e)
-                );
-                return;
-            }
-        };
-        match session.push_fragment(frame.subtype, frag.total_len as usize, frag.content) {
-            FragmentState::Complete => stage_blufi_credential(session, subtype),
-            FragmentState::NeedMore | FragmentState::Aborted => {}
-        }
-        return;
-    }
-
-    if session.reasm_subtype == Some(frame.subtype) {
-        // Terminating fragment: its data carries no length prefix, so
-        // append verbatim. The total_len from the chain's opening
-        // fragment already bounds the buffer; pass it through so an
-        // overflow still aborts cleanly.
-        let total_len = session.reasm.len() + frame.data.len();
-        match session.push_fragment(frame.subtype, total_len, &frame.data) {
-            FragmentState::Complete => stage_blufi_credential(session, subtype),
-            FragmentState::NeedMore | FragmentState::Aborted => {}
-        }
-        return;
-    }
-
+    };
     match subtype {
-        blufi::DataSubtype::SendStaSsid => stage_blufi_ssid(session, &frame.data),
-        blufi::DataSubtype::SendStaPassword => stage_blufi_psk(session, &frame.data),
-        _ => {}
-    }
-}
-
-/// Stage the just-completed reassembly buffer as the SSID or PSK,
-/// then clear the chain.
-fn stage_blufi_credential(session: &mut BluFiSession, subtype: blufi::DataSubtype) {
-    let assembled = core::mem::take(&mut session.reasm);
-    session.reasm_subtype = None;
-    match subtype {
-        blufi::DataSubtype::SendStaSsid => stage_blufi_ssid(session, &assembled),
-        blufi::DataSubtype::SendStaPassword => stage_blufi_psk(session, &assembled),
+        blufi::DataSubtype::SendStaSsid => stage_blufi_ssid(session, &data),
+        blufi::DataSubtype::SendStaPassword => stage_blufi_psk(session, &data),
         _ => {}
     }
 }
@@ -1436,10 +1274,8 @@ async fn reply_blufi_version<P: PacketPool>(
 }
 
 /// Reply to a `ControlSubtype::GetWifiStatus` request with the current
-/// STA-link state from the avatar snapshot. The phone polls this both
-/// before provisioning (to see the existing link) and after the
-/// post-`ConnectToAp` retry window to confirm the new credentials
-/// stuck.
+/// STA-link state from the avatar snapshot. The phone can poll this
+/// before provisioning to see the existing link.
 async fn reply_blufi_wifi_status<P: PacketPool>(
     server: &StackchanServer<'_>,
     conn: &GattConnection<'_, '_, P>,
@@ -1460,44 +1296,6 @@ async fn reply_blufi_wifi_status<P: PacketPool>(
         &payload,
     )
     .await;
-    session.last_reported = Some(conn_state);
-}
-
-/// Push a `ReportWifiStatus` Data frame whenever the upstream wifi
-/// link transitions, but only after the central has expressed
-/// interest by committing a `ConnectToAp` (the
-/// [`BluFiSession::watch_link`] flag). The 3-state
-/// [`WifiLinkState`] collapses onto the 2-state [`blufi::WifiConnState`]
-/// — `Connecting` and `Disconnected` both map to `NotConnected`, so
-/// consecutive duplicates after the collapse are suppressed via
-/// [`BluFiSession::last_reported`] to keep the central's status feed
-/// edge-triggered.
-async fn notify_blufi_link_transition<P: PacketPool>(
-    server: &StackchanServer<'_>,
-    conn: &GattConnection<'_, '_, P>,
-    session: &mut BluFiSession,
-    new_state: WifiLinkState,
-) {
-    let conn_state = match new_state {
-        WifiLinkState::Connected => blufi::WifiConnState::Connected,
-        WifiLinkState::Connecting | WifiLinkState::Disconnected => {
-            blufi::WifiConnState::NotConnected
-        }
-    };
-    if session.last_reported == Some(conn_state) {
-        return;
-    }
-    let payload = blufi::build_report_wifi_status_payload(conn_state);
-    notify_blufi_frame(
-        server,
-        conn,
-        session,
-        blufi::Type::Data,
-        blufi::DataSubtype::ReportWifiStatus as u8,
-        &payload,
-    )
-    .await;
-    session.last_reported = Some(conn_state);
 }
 
 /// Stage an SSID from a `SendStaSsid` Data frame's payload.
@@ -1567,24 +1365,12 @@ fn stage_blufi_psk(session: &mut BluFiSession, data: &[u8]) {
 /// uses. The auth gate (the link must be `EncryptedAuthenticated`)
 /// applies identically.
 ///
-/// On success notifies a `ReportWifiStatus` Data frame with the
-/// current STA-link state. On failure notifies a `DataSubtype::Error`
+/// On success notifies a `ReportWifiStatus` Data frame and restarts the
+/// device. The frame says `NotConnected`, because Wi-Fi starts only at
+/// the next boot. On failure notifies a `DataSubtype::Error`
 /// frame with [`blufi::ErrorCode::DataFormatError`] so the standard
 /// ESP BLE Provisioning app surfaces the documented failure dialog
 /// rather than spinning on the inbound write indefinitely.
-///
-/// The immediate `ReportWifiStatus` reply reflects the snapshot at
-/// the instant the commit returns, which usually races the wifi
-/// task's reconnect cycle — the link is typically still
-/// `NotConnected` at this point. To close the loop, commit success
-/// also flips [`BluFiSession::watch_link`] so the
-/// [`WIFI_LINK_WATCH`] receiver held by [`gatt_events_task`] pushes
-/// a fresh `ReportWifiStatus` to the central on every subsequent
-/// link transition. The phone observes the post-reconnect state
-/// without polling [`blufi::ControlSubtype::GetWifiStatus`].
-///
-/// Clears `staged_psk` on success so a long-lived connection doesn't
-/// keep the secret in RAM longer than necessary.
 async fn commit_blufi_provisioning<P: PacketPool>(
     server: &StackchanServer<'_>,
     conn: &GattConnection<'_, '_, P>,
@@ -1598,9 +1384,8 @@ async fn commit_blufi_provisioning<P: PacketPool>(
     )
     .await;
     if committed {
-        session.staged_psk = HString::new();
-        session.watch_link = true;
         reply_blufi_wifi_status(server, conn, session).await;
+        restart_for_wifi().await;
     } else {
         notify_blufi_frame(
             server,
@@ -1841,8 +1626,9 @@ fn populate_read_state(server: &StackchanServer<'_>) {
 
 /// Commit a provisioning write: read staged SSID + just-written PSK
 /// from the GATT table, hand them to [`apply_wifi_credentials`] for
-/// the auth-gated persist + signal, then clear the PSK from the
-/// table so a memory dump of the BLE stack doesn't leak the secret.
+/// the auth-gated persist, clear the PSK from the table so a memory
+/// dump of the BLE stack doesn't leak the secret, then restart the
+/// device if the persist succeeded.
 ///
 /// Failures inside `apply_wifi_credentials` are logged but never
 /// panic — a malformed write should just be a no-op so the next
@@ -1869,12 +1655,8 @@ async fn commit_provisioning<P: PacketPool>(
         }
     };
 
-    // Return value intentionally dropped: the GATT-table PSK clear
-    // below runs unconditionally, regardless of whether the commit
-    // succeeded. The bool is only meaningful for the BluFi callsite,
-    // which uses it to decide whether to scrub the in-memory session
-    // copy. `apply_wifi_credentials` itself logs each outcome.
-    let _ = apply_wifi_credentials(conn, "prov", staged_ssid.as_str(), new_psk.as_str()).await;
+    let committed =
+        apply_wifi_credentials(conn, "prov", staged_ssid.as_str(), new_psk.as_str()).await;
 
     // Clear the PSK from the GATT table unconditionally. Even on a
     // rejected commit the central just wrote the secret bytes into
@@ -1888,14 +1670,29 @@ async fn commit_provisioning<P: PacketPool>(
             defmt::Debug2Format(&e)
         );
     }
+    if committed {
+        restart_for_wifi().await;
+    }
 }
 
-/// Auth-gated Wi-Fi-credential persist + signal. Shared between the
+/// Restart the device, so that the next boot starts Wi-Fi with the
+/// credentials that are now on the SD card.
+///
+/// The internal RAM does not hold both radio stacks, so Wi-Fi can start
+/// only on a boot without BLE. The pause lets the reply to the central
+/// go out first.
+async fn restart_for_wifi() -> ! {
+    Timer::after(Duration::from_millis(250)).await;
+    defmt::info!("ble: rebooting to start Wi-Fi with the new credentials");
+    esp_hal::system::software_reset()
+}
+
+/// Auth-gated Wi-Fi-credential persist. Shared between the
 /// custom provisioning service ([`commit_provisioning`]) and the
 /// `BluFi` `ConnectToAp` path ([`commit_blufi_provisioning`]). Each
-/// call site stages credentials in its own way; this function owns
-/// the auth check, validation, atomic SD writeback, snapshot update,
-/// and `WIFI_RECONFIG` signal.
+/// call site stages credentials in its own way and restarts the device
+/// after a success; this function owns the auth check, validation,
+/// atomic SD writeback, and snapshot update.
 ///
 /// Gated on the connection's security level: unencrypted writes are
 /// rejected with a warn. The trouble-host attribute server doesn't
@@ -1905,8 +1702,7 @@ async fn commit_provisioning<P: PacketPool>(
 ///
 /// `tag` is the defmt prefix the caller passes (`"prov"` or
 /// `"blufi"`), so a log scrape can attribute the commit to its
-/// source. Returns `true` iff the persist succeeded and
-/// `WIFI_RECONFIG` was signalled.
+/// source. Returns `true` iff the persist succeeded.
 async fn apply_wifi_credentials<P: PacketPool>(
     conn: &GattConnection<'_, '_, P>,
     tag: &'static str,
@@ -1992,11 +1788,7 @@ async fn apply_wifi_credentials<P: PacketPool>(
                 tag,
                 new_config.wifi.ssid.as_str()
             );
-            *CONFIG_SNAPSHOT.lock().await = Some(new_config.clone());
-            WIFI_RECONFIG.signal(WifiCreds {
-                ssid: new_config.wifi.ssid,
-                psk: new_config.wifi.psk,
-            });
+            *CONFIG_SNAPSHOT.lock().await = Some(new_config);
             true
         }
         Some(Err(e)) => {

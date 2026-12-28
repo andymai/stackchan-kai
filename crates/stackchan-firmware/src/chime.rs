@@ -5,7 +5,7 @@
 //! SNTP-synced wall clock before scheduling, then loops:
 //!
 //! 1. Read the current wall time from the BM8563 RTC.
-//! 2. Compute milliseconds remaining until the next top-of-hour.
+//! 2. Compute seconds remaining until the next top-of-hour.
 //! 3. Sleep that long.
 //! 4. Re-read the clock to handle skew across the sleep, and emit a
 //!    [`stackchan_core::PhraseId::WakeChirp`] (~100 ms 1 kHz sine)

@@ -29,6 +29,8 @@
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
 
+mod unix;
+
 use embedded_hal_async::i2c::I2c;
 
 /// Fixed 7-bit I²C address of the BM8563 / PCF8563.

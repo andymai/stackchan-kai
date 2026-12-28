@@ -1137,7 +1137,7 @@ async fn main(spawner: Spawner) -> ! {
     //   RST  = AW9523 P1_1 (handled above — mipidsi sees `NoResetPin`)
     //   BL   = AXP2101 BLDO1 (handled by `enable_lcd_rails`)
     let spi_cfg = SpiConfig::default()
-        .with_frequency(Rate::from_mhz(40))
+        .with_frequency(Rate::from_hz(stackchan_firmware::sd_spi::LCD_SCK_HZ))
         .with_mode(SpiMode::_0);
     let spi_bus = match Spi::new(peripherals.SPI2, spi_cfg) {
         Ok(bus) => bus
@@ -1570,11 +1570,10 @@ async fn main(spawner: Spawner) -> ! {
 
     // BLE peripheral — brought up ONLY when no Wi-Fi SSID is configured.
     // BLE (Hardware Buddy bridge) and Wi-Fi (HTTP/MCP plane) are mutually
-    // exclusive: running both needs radio coexistence, whose buffers plus
-    // BLE's own exhaust the scarce internal-SRAM heap and make the Wi-Fi MAC
-    // fail to start with `NoMem`. With an SSID present we skip BLE so the
-    // Wi-Fi stack gets that internal RAM. Address + name derive from the
-    // eFuse MAC for a stable cross-reboot identity.
+    // exclusive: with BLE up, too little of the scarce internal-SRAM heap is
+    // left, and the Wi-Fi MAC fails to start with `NoMem`. With an SSID
+    // present we skip BLE so the Wi-Fi stack gets that internal RAM. Address
+    // + name derive from the eFuse MAC for a stable cross-reboot identity.
     if net_config.wifi.ssid.trim().is_empty() {
         #[allow(clippy::items_after_statements)]
         static BLE_NAME: StaticCell<heapless::String<32>> = StaticCell::new();

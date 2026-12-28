@@ -198,7 +198,9 @@ pub async fn load_into_cache(appearance: &stackchan_net::config::AppearanceConfi
             RuntimeState::default()
         }
         None => {
-            defmt::info!("runtime store: no SD mounted — runtime state is non-persistent");
+            defmt::info!(
+                "runtime store: no SD mounted — using the boot config values; runtime state is non-persistent"
+            );
             seed_from_appearance(appearance)
         }
     };

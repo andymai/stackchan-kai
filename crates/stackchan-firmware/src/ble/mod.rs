@@ -29,7 +29,7 @@
 //!   [`desktop::DESKTOP_OUTBOUND`].
 //! - **Provisioning custom service** — writeable SSID + PSK
 //!   characteristics. Writing the PSK commits the staged SSID + new
-//!   PSK and signals [`crate::net::wifi::WIFI_RECONFIG`].
+//!   PSK and restarts the device, so that the next boot starts Wi-Fi.
 //!
 //! Pairing: LE Secure Connections with `IoCapabilities::DisplayOnly`.
 //! On the first `PassKeyDisplay` event the 6-digit passkey is latched
@@ -39,8 +39,8 @@
 //!
 //! Mutually exclusive with Wi-Fi: BLE is brought up only when no Wi-Fi
 //! SSID is configured (see `main.rs`). The two never share the radio, so
-//! esp-radio's `coex` feature is left off — enabling it would only reserve
-//! internal RAM the Wi-Fi MAC needs to start.
+//! esp-radio's `coex` feature is left off — enabling it would only add
+//! binary size and complexity.
 //!
 //! Sync-version note: trouble-host 0.5.x pulls
 //! `embassy-sync = 0.6` while the rest of the firmware uses 0.7.

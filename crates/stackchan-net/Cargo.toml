@@ -41,7 +41,7 @@ thiserror = { version = "2", default-features = false }
 # turns off the std + random / blinding backends; only the verifier is
 # pulled, which compiles cleanly on `xtensa-esp32s3-none-elf` and the
 # host. Held in `stackchan-net` (not the firmware crate) so the verify
-# path is host-testable through `parse_image` + `verify_signature`.
+# path is host-testable through `parse_image` + `verify_signatures`.
 ed25519-compact = { version = "2", default-features = false }
 # SLH-DSA (FIPS 205) verification, the post-quantum half of the OTA
 # image signature. `default-features = false` drops `alloc` and
