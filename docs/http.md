@@ -364,10 +364,10 @@ the BLE view service (`8a1c0042-…`).
 
 `GET /camera/snapshot` sends the number of the stored photo in the
 `X-Frame-Seq` header. The first photo after a boot is `1`, and `0` is
-a photo from before the boot. To get the new photo, read the number
-before the capture, and then fetch until the number is higher. The MCP
-tool `take_photo` returns the number to wait for as `frame_seq`. When
-the SD write fails, the number stays the same.
+a photo from before the boot, or a photo whose SD write failed. To get
+the new photo, read the number before the capture, and then fetch
+until the number is higher. The MCP tool `take_photo` returns the
+number to wait for as `frame_seq`.
 
 Decode example (Python):
 
