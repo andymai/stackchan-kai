@@ -1,0 +1,27 @@
+sidecar/src/stackchan_sidecar/stt/deepgram.py
+  s_16e4c3aefa66e5::t_9b9d5dd4d5395b 5-6,20-23,33-40
+sidecar/src/stackchan_sidecar/tts/elevenlabs.py
+  s_16e4c3aefa66e5::t_31274d2bd73a11 26-27,46-49,64
+sidecar/tests/conftest.py
+  s_16e4c3aefa66e5::t_78449b45818524 1-3,93-120
+sidecar/tests/stt/test_deepgram.py
+  s_16e4c3aefa66e5::t_84aa1b41911a24 5,9-10,63-72
+sidecar/tests/test_tts_elevenlabs.py
+  s_16e4c3aefa66e5::t_b88b32ab4c09cf 19-20,26,102-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "15bd3915851f5d729e36e3e5fa4c6d0c8cc87e7e",
+  "prompts": {},
+  "sessions": {
+    "s_16e4c3aefa66e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1e0bb5d-a6d5-415e-99cf-262d4d8a7573",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
