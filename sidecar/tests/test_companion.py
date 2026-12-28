@@ -576,6 +576,35 @@ def test_firmware_cmd_forwards_body_and_bearer(monkeypatch: pytest.MonkeyPatch) 
     ]
 
 
+@pytest.mark.parametrize(
+    ("status_code", "reason"),
+    [
+        (400, "the robot refused the values of the command"),
+        (401, "the robot refused the token in STACKCHAN_FIRMWARE_TOKEN"),
+        (404, "the firmware of the robot does not have this command"),
+        (500, "the robot answered with an error"),
+    ],
+)
+@pytest.mark.parametrize("content_type", ["application/json", "text/html"])
+def test_firmware_cmd_error_has_a_fixed_reason(
+    monkeypatch: pytest.MonkeyPatch, status_code: int, reason: str, content_type: str
+) -> None:
+    def firmware(request: httpx.Request) -> httpx.Response:
+        error = {"request": dict(request.headers), "file": "/home/robot/.env", "key": "sk-ant-test"}
+        return httpx.Response(status_code, json=error, headers={"Content-Type": content_type})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "stackchan_sidecar.companion.httpx.AsyncClient",
+        lambda **_: real_client(transport=httpx.MockTransport(firmware)),
+    )
+    app = _app_with_status(SessionStatus(), STACKCHAN_FIRMWARE_TOKEN="fw-secret")
+    with TestClient(app) as c:
+        r = c.post("/v1/firmware-cmd/listen", json={}, headers=_BEARER)
+    assert r.status_code == status_code
+    assert r.json() == {"detail": reason}
+
+
 def test_firmware_cmd_502_when_firmware_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeClient:
         def __init__(self, *_: object, **__: object) -> None:
@@ -588,7 +617,7 @@ def test_firmware_cmd_502_when_firmware_unreachable(monkeypatch: pytest.MonkeyPa
             return None
 
         async def post(self, *_: object, **__: object) -> None:
-            raise httpx.ConnectError("nope")
+            raise httpx.ConnectError("no route for fw-secret")
 
     monkeypatch.setattr("stackchan_sidecar.companion.httpx.AsyncClient", FakeClient)
 
@@ -597,3 +626,4 @@ def test_firmware_cmd_502_when_firmware_unreachable(monkeypatch: pytest.MonkeyPa
     with TestClient(app) as c:
         r = c.post("/v1/firmware-cmd/listen", json={"duration_ms": 4000}, headers=_BEARER)
     assert r.status_code == 502
+    assert r.json() == {"detail": "firmware unreachable"}

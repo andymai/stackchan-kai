@@ -184,6 +184,10 @@ request from a page of a different origin gets `403`. A reverse proxy in front
 of the sidecar must send the original `Host` header, or each `POST` from the
 page gets `403` too.
 
+When the robot refuses a command, the browser console shows the status and a
+short reason. The first 200 characters of the answer of the robot are in the
+sidecar log.
+
 A browser sends a cookie to each port of a host name. Run the sidecar on a host
 name whose other services you trust.
 
@@ -232,6 +236,10 @@ timeout, with up to N total attempts. Transient classes are retried
 in-flight timeouts); permanent classes are not (4xx, parse errors, plain
 `ValueError`). A shared `total_timeout_seconds` deadline caps the whole
 listen call so a slow STT can't starve the LLM.
+
+The connections to Deepgram and ElevenLabs stay open for 60 seconds after a
+call, so the next reply starts sooner. If the provider closes one while a new
+call is on its way, the sidecar sends that call again on a new connection.
 
 Tunables in `.env` (defaults shown):
 
