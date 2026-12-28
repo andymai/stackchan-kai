@@ -5199,7 +5199,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-core"
-version = "0.38.2"
+version = "0.38.3"
 dependencies = [
  "embedded-graphics",
  "heapless 0.9.4",
@@ -5208,14 +5208,14 @@ dependencies = [
 
 [[package]]
 name = "stackchan-desktop-protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "stackchan-firmware"
-version = "0.117.1"
+version = "0.117.2"
 dependencies = [
  "aw88298",
  "aw9523",
@@ -5271,7 +5271,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-net"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "ed25519-compact",
  "heapless 0.9.4",
@@ -5284,7 +5284,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-sim"
-version = "0.27.0"
+version = "0.27.1"
 dependencies = [
  "ed25519-compact",
  "eframe",
@@ -5299,7 +5299,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-tts"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "stackchan-core",
 ]
@@ -5599,7 +5599,7 @@ dependencies = [
 
 [[package]]
 name = "tracker"
-version = "0.12.26"
+version = "0.12.27"
 dependencies = [
  "heapless 0.9.4",
  "libm",

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.3](https://github.com/andymai/stackchan-kai/compare/stackchan-core-v0.38.2...stackchan-core-v0.38.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **firmware:** sync the clock each hour, and make sleep mode limp and silent ([#703](https://github.com/andymai/stackchan-kai/issues/703)) ([f574b75](https://github.com/andymai/stackchan-kai/commit/f574b75891e215cbee23cf2b9f4891ce0f36dfac))
+
 ## [0.38.2](https://github.com/andymai/stackchan-kai/compare/stackchan-core-v0.38.1...stackchan-core-v0.38.2) (2026-11-29)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.20.0...stackchan-net-v0.20.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **firmware:** sync the clock each hour, and make sleep mode limp and silent ([#703](https://github.com/andymai/stackchan-kai/issues/703)) ([f574b75](https://github.com/andymai/stackchan-kai/commit/f574b75891e215cbee23cf2b9f4891ce0f36dfac))
+
 ## [0.20.0](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.19.0...stackchan-net-v0.20.0) (2026-12-28)
 
 
