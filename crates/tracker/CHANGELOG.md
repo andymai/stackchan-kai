@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.12.27](https://github.com/andymai/stackchan-kai/compare/tracker-v0.12.26...tracker-v0.12.27) (2026-12-28)
+
 ## [0.12.26](https://github.com/andymai/stackchan-kai/compare/tracker-v0.12.25...tracker-v0.12.26) (2026-11-29)
 
 
