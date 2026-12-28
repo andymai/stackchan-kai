@@ -37,9 +37,10 @@
 //! A quantum computer can break Ed25519, and a device in the field
 //! trusts the keys it was built with for as long as it runs. SLH-DSA
 //! rests only on SHA-256, and it needs far less stack to verify than
-//! ML-DSA: about 27 KiB, where the firmware's main stack is under
-//! 90 KiB. Ed25519 stays because it is the older and better-tested of
-//! the two, so an update needs a break of both.
+//! ML-DSA: about 27 KiB, measured on `x86_64` and not on the ESP32-S3.
+//! The firmware's main stack is under 90 KiB. Ed25519 stays because it
+//! is the older and better-tested of the two, so an update needs a
+//! break of both.
 //!
 //! ## Why a custom format
 //!
@@ -503,6 +504,20 @@ mod tests {
         let mut image = keys.sign(b"firmware bytes here");
         image[OTA_HEADER_LEN + 4] ^= 0xFF;
         assert_eq!(parse_and_verify(&image, &keys.public()), Err(MISMATCH));
+    }
+
+    #[test]
+    fn verify_needs_both_signatures_to_cover_the_payload() {
+        let keys = TestKeys::new(7);
+        let old = keys.sign(b"firmware A");
+        let new = keys.sign(b"firmware B");
+        let ed25519 = new.len() - OTA_SIGNATURE_LEN;
+        let slh_dsa = ed25519 + ED25519_SIGNATURE_LEN;
+        for stale in [ed25519..slh_dsa, slh_dsa..new.len()] {
+            let mut image = new.clone();
+            image[stale.clone()].copy_from_slice(&old[stale]);
+            assert_eq!(parse_and_verify(&image, &keys.public()), Err(MISMATCH));
+        }
     }
 
     /// The Ed25519 signature alone must never be enough: with it intact,
