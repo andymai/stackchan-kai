@@ -253,7 +253,11 @@ timeout, with up to N total attempts. Transient classes are retried
 (Anthropic 529, OpenAI 5xx, Deepgram 5xx, generic httpx network errors,
 in-flight timeouts); permanent classes are not (4xx, parse errors, plain
 `ValueError`). A shared `total_timeout_seconds` deadline caps the whole
-listen call so a slow STT can't starve the LLM.
+listen call, the speech step included. When the deadline ends the speech step,
+the reply has the text and the emotion, and `audio_url` is null. Do not use more
+than 13: the robot stops the request after 15 s, and its time also includes the
+connection and the upload of the audio. Use a lower value if these two take more
+than 2 s on your network.
 
 The sidecar uses its connection to Deepgram or ElevenLabs again when the next
 call comes within 60 seconds, so that reply starts sooner. If the provider closes
@@ -266,7 +270,7 @@ Tunables in `.env` (defaults shown):
 ```sh
 stt_timeout_seconds=10.0
 llm_timeout_seconds=20.0
-total_timeout_seconds=30.0
+total_timeout_seconds=13.0
 stt_max_attempts=2
 llm_max_attempts=2
 retry_initial_backoff_seconds=0.5
