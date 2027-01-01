@@ -21,11 +21,12 @@ const RESYNC_INTERVAL_SECS: u32 = 3_600;
 /// Wait after the first failed sync.
 const FIRST_RETRY_SECS: u32 = 30;
 
-/// First second (UTC) of the day of this build, from `build.rs`.
+/// First second (UTC) of the day of the build, from `build.rs`. Cargo can
+/// reuse an older build of this crate, and then the day is older too.
 const BUILD_DAY_UNIX_SECS: u32 =
     match u32::from_str_radix(env!("STACKCHAN_BUILD_DAY_UNIX_SECS"), 10) {
         Ok(secs) => secs,
-        Err(_) => 0,
+        Err(_) => panic!("the build day does not fit in 32 bits; correct SOURCE_DATE_EPOCH"),
     };
 
 /// Reasons a received packet gives no usable time.
@@ -58,7 +59,7 @@ pub enum ReplyError {
     /// The date is before the day of the build, so the clock of the
     /// server is wrong. Carries the Unix seconds.
     #[error("the date (Unix time {0}) is before the build of the firmware")]
-    BeforeBuild(u32),
+    BeforeBuild(i64),
 }
 
 impl ReplyError {
@@ -138,12 +139,22 @@ impl Query {
         if ntp_secs == 0 {
             return Err(ReplyError::NoTimestamp);
         }
-        let unix_secs = ntp_secs.wrapping_sub(NTP_TO_UNIX_EPOCH_DELTA);
-        if unix_secs < BUILD_DAY_UNIX_SECS {
-            return Err(ReplyError::BeforeBuild(unix_secs));
-        }
-        Ok(unix_secs)
+        let unix_secs = ntp_to_unix(ntp_secs);
+        u32::try_from(unix_secs)
+            .ok()
+            .filter(|secs| *secs >= BUILD_DAY_UNIX_SECS)
+            .ok_or(ReplyError::BeforeBuild(unix_secs))
     }
+}
+
+/// Unix seconds for the seconds field of an NTP timestamp.
+///
+/// RFC 4330 §3: the field starts again at 0 in 2036. With its top bit
+/// set, the date is in 1968..2036, and without it in 2036..2104.
+fn ntp_to_unix(ntp_secs: u32) -> i64 {
+    let first_era = ntp_secs >> 31 == 1;
+    let era_start = if first_era { 0 } else { 1_i64 << 32 };
+    era_start + i64::from(ntp_secs) - i64::from(NTP_TO_UNIX_EPOCH_DELTA)
 }
 
 /// Seconds to wait before the next query, after `failures` failed syncs
@@ -162,7 +173,6 @@ pub fn next_sync_delay_secs(failures: u32) -> u32 {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use core::net::Ipv4Addr;
 
@@ -313,21 +323,32 @@ mod tests {
         // 1970-01-01, 2020-01-01, and the last second before the build day.
         for unix_secs in [0, 1_577_836_800, BUILD_DAY_UNIX_SECS - 1] {
             let packet = reply(0, 4, 2, unix_secs + NTP_TO_UNIX_EPOCH_DELTA);
-            let expected = ReplyError::BeforeBuild(unix_secs);
+            let expected = ReplyError::BeforeBuild(i64::from(unix_secs));
             assert_eq!(query().check_reply(SERVER, &packet), Err(expected));
             assert!(!expected.is_stray());
         }
     }
 
     #[test]
+    fn date_before_1970_is_not_a_date_after_2104() {
+        // 1968-01-20 03:14:08, the start of the first NTP era for RFC 4330.
+        for ntp_secs in [0x8000_0000, NTP_TO_UNIX_EPOCH_DELTA - 1] {
+            let unix_secs = i64::from(ntp_secs) - i64::from(NTP_TO_UNIX_EPOCH_DELTA);
+            assert_eq!(
+                query().check_reply(SERVER, &reply(0, 4, 2, ntp_secs)),
+                Err(ReplyError::BeforeBuild(unix_secs))
+            );
+        }
+        assert_eq!(
+            query().check_reply(SERVER, &reply(0, 4, 2, 0x7FFF_FFFF)),
+            Ok(4_233_462_143)
+        );
+    }
+
+    #[test]
     fn date_on_the_build_day_is_accepted() {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        let now = u32::try_from(now).unwrap();
         const { assert!(BUILD_DAY_UNIX_SECS > NEW_YEAR_2026) };
-        for unix_secs in [BUILD_DAY_UNIX_SECS, now] {
+        for unix_secs in [BUILD_DAY_UNIX_SECS, BUILD_DAY_UNIX_SECS + 86_399] {
             let packet = reply(0, 4, 2, unix_secs.wrapping_add(NTP_TO_UNIX_EPOCH_DELTA));
             assert_eq!(query().check_reply(SERVER, &packet), Ok(unix_secs));
         }

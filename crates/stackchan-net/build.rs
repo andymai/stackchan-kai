@@ -13,6 +13,8 @@ fn main() {
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src");
+    // Each release changes the lock file, so it gets a new day.
+    println!("cargo:rerun-if-changed=../../Cargo.lock");
 
     // `SOURCE_DATE_EPOCH` keeps a build reproducible.
     let now = std::env::var("SOURCE_DATE_EPOCH")
