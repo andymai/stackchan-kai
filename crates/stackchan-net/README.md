@@ -65,10 +65,11 @@ in [`config.rs`](src/config.rs).
 
 [`validate`] is the lenient gate (run on every `PUT /settings` so a
 dashboard form re-submitting a redacted body still works);
-[`validate_for_disk`] is `validate` plus rejection of the literal
-redaction sentinel `"***"` in any secret field, run on the SD-load
-path and on the merged config before `PUT /settings` writes it, so an
-operator can't accidentally persist a redacted snapshot back to disk.
+[`validate_for_disk`] permits an empty SSID, which means "no Wi-Fi", and
+rejects the literal redaction sentinel `"***"` in any secret field. It
+runs on the SD-load path and on the merged config before `PUT /settings`
+writes it, so an operator can't accidentally persist a redacted snapshot
+back to disk.
 
 ## Offline-first stance
 

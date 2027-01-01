@@ -21,7 +21,7 @@
 //! - `template [--palette <name>] [--face-geometry <name>] [--ssid <ssid>]`
 //!   — emit a default config with the appearance block populated, to
 //!   stdout. A placeholder SSID is written unless `--ssid` overrides it,
-//!   since the disk validator rejects an empty SSID.
+//!   since a robot with an empty SSID starts without Wi-Fi.
 
 // Dev-tool binary: relax the workspace's library-grade lints so the
 // arg-dispatch + stdout-printing one-offs don't drown the file in
@@ -104,11 +104,8 @@ fn list() {
 
 /// Placeholder SSID written into a fresh template.
 ///
-/// `validate_for_disk` — the gate both this tool and the firmware run
-/// before accepting a file — rejects an empty SSID, so a template can't
-/// emit `Config::default()` verbatim (its empty SSID is the in-memory
-/// "no Wi-Fi" sentinel, never a disk value). A placeholder keeps the
-/// emitted file loadable; the operator overwrites it with `--ssid` or a
+/// An empty SSID loads, but the robot then starts without Wi-Fi. A
+/// placeholder shows the operator which value to set, with `--ssid` or a
 /// hand-edit.
 const PLACEHOLDER_SSID: &str = "my-wifi";
 

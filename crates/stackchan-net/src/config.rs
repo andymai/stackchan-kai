@@ -643,15 +643,15 @@ pub fn tz_offset_minutes(tz: &str) -> Option<i32> {
 /// Parse + validate a RON document into a [`Config`].
 ///
 /// Disk-load entry point — runs the strict [`validate_for_disk`]
-/// gate, which is [`validate`] plus rejection of the redaction
+/// gate, which permits an empty SSID and rejects the redaction
 /// sentinel (`"***"`) in any secret field.
 ///
 /// # Errors
 ///
 /// Returns [`ConfigError::Parse`] on malformed RON, one of the
-/// validation variants ([`ConfigError::EmptySsid`],
-/// [`ConfigError::InvalidCountry`], [`ConfigError::InvalidHostname`],
-/// [`ConfigError::NoSntpServers`]) on out-of-range values, or
+/// validation variants ([`ConfigError::InvalidCountry`],
+/// [`ConfigError::InvalidHostname`], [`ConfigError::NoSntpServers`])
+/// on out-of-range values, or
 /// [`ConfigError::RedactionSentinelOnDisk`] on a literal `"***"`
 /// in a secret field.
 #[cfg(feature = "parse")]
@@ -685,10 +685,12 @@ pub fn render_ron(config: &Config) -> Result<String, ConfigError> {
     ron::ser::to_string_pretty(config, pretty).map_err(ConfigError::Serialize)
 }
 
-/// Run the v1 schema validators against a [`Config`].
+/// Run the v1 schema validators against a [`Config`] that a client
+/// sends to a robot on Wi-Fi.
 ///
-/// Public so firmware-side parsers can reuse the same gate the
-/// `parse_ron` host path runs. The firmware wraps any failure in
+/// An empty SSID fails here, because the robot would go off the network
+/// and the client could not correct it. A file on disk can have one, see
+/// [`validate_for_disk`]. The firmware wraps any failure in
 /// `defmt::Debug2Format` for logging.
 ///
 /// # Errors
@@ -698,12 +700,14 @@ pub fn render_ron(config: &Config) -> Result<String, ConfigError> {
 /// [`ConfigError::InvalidHostname`], [`ConfigError::NoSntpServers`],
 /// [`ConfigError::EmptySntpServer`]) on out-of-range values.
 pub fn validate(config: &Config) -> Result<(), ConfigError> {
-    // SSID: empty *file value* is rejected. `Config::default()` uses
-    // an empty SSID as a sentinel for "no wifi configured" and never
-    // routes through this validator.
     if config.wifi.ssid.trim().is_empty() {
         return Err(ConfigError::EmptySsid);
     }
+    validate_except_ssid(config)
+}
+
+/// The validators that apply to each [`Config`], with or without Wi-Fi.
+fn validate_except_ssid(config: &Config) -> Result<(), ConfigError> {
     if !is_valid_country(&config.wifi.country) {
         return Err(ConfigError::InvalidCountry(config.wifi.country.clone()));
     }
@@ -753,8 +757,13 @@ pub fn validate(config: &Config) -> Result<(), ConfigError> {
 
 /// Strict validator for disk-loaded configs.
 ///
-/// Runs [`validate`] first, then rejects the redaction sentinel
-/// `"***"` in any secret field. The sentinel exists only as a
+/// Runs the checks of [`validate`], but permits an empty SSID: the
+/// robot then starts without Wi-Fi and waits for a setup over BLE. That
+/// setup writes the loaded config back, so a refused file would lose all
+/// its other settings.
+///
+/// Then rejects the redaction sentinel `"***"` in any secret field. The
+/// sentinel exists only as a
 /// "preserve current value" wire marker on the HTTP `PUT /settings`
 /// merge path — see [`crate::bare_json::merge_settings_with_current`].
 /// A literal `"***"` on disk is operator error: typically a copy of
@@ -771,13 +780,13 @@ pub fn validate(config: &Config) -> Result<(), ConfigError> {
 /// # Errors
 ///
 /// Returns [`ConfigError::RedactionSentinelOnDisk`] with the
-/// offending field name on a sentinel match. Otherwise propagates
-/// whatever [`validate`] returns.
+/// offending field name on a sentinel match, or one of the variants of
+/// [`validate`] except [`ConfigError::EmptySsid`].
 pub fn validate_for_disk(config: &Config) -> Result<(), ConfigError> {
     use crate::bare_json::{
         ESP_NOW_KEY_REDACTED, PSK_REDACTED, SIDECAR_TOKEN_REDACTED, TOKEN_REDACTED,
     };
-    validate(config)?;
+    validate_except_ssid(config)?;
     if config.wifi.psk == PSK_REDACTED {
         return Err(ConfigError::RedactionSentinelOnDisk("wifi.psk"));
     }

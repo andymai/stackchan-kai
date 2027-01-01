@@ -492,10 +492,10 @@ within a block still need the other fields of that block echoed back
 from `GET /settings`. The dashboard does this for every block it
 binds fields from.
 
-The server validates the merged config with the same check that runs at
-boot (rejects empty SSID, invalid country code, invalid hostname, empty
-SNTP list, an ESP-NOW peer with a `pmk_hex` but no `lmk_hex`) and then
-writes back atomically:
+The server rejects an empty SSID. It validates the merged config with the
+same check that runs at boot (rejects invalid country code, invalid
+hostname, empty SNTP list, an ESP-NOW peer with a `pmk_hex` but no
+`lmk_hex`) and then writes back atomically:
 the new config goes to `/sd/STACKCHAN.NEW`, gets copied onto
 `/sd/STACKCHAN.RON`, and the staging file is removed. Mid-write
 power loss leaves the old file intact.

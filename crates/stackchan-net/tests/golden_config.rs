@@ -6,7 +6,10 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
 
-use stackchan_net::{Config, ConfigError, HeadTrim, parse_ron, render_ron};
+use stackchan_net::{
+    Config, ConfigError, HeadTrim, parse_ron, parse_ron_bare, parse_settings_json_with_current,
+    render_ron, render_settings_json,
+};
 
 const MINIMAL_RON: &str = include_str!("fixtures/minimal.ron");
 const FULL_RON: &str = include_str!("fixtures/full.ron");
@@ -64,21 +67,50 @@ fn roundtrip_preserves_values() {
 }
 
 #[test]
-fn default_config_does_not_validate_through_parse_ron() {
-    // Defaults have an empty SSID — they're the firmware fallback for
-    // "no SD / no config", not a thing you'd ever write to disk and
-    // re-parse. Confirm: rendering and reparsing the default fails
-    // the validator with `EmptySsid`.
+fn default_config_roundtrips() {
     let default = Config::default();
     let rendered = render_ron(&default).unwrap();
-    let err = parse_ron(&rendered).unwrap_err();
-    assert!(matches!(err, ConfigError::EmptySsid), "got {err:?}");
+    assert_eq!(parse_ron(&rendered).unwrap(), default);
 }
 
 #[test]
-fn rejects_empty_ssid() {
-    let err = parse_ron(EMPTY_SSID_RON).unwrap_err();
-    assert!(matches!(err, ConfigError::EmptySsid), "got {err:?}");
+fn empty_ssid_keeps_the_other_settings() {
+    for ssid in ["", "  "] {
+        let mut config = parse_ron(FULL_RON).unwrap();
+        config.wifi.ssid = ssid.to_string();
+        config.auth.token = "control-token".to_string();
+        config.behavior.agent_sidecar_url = "http://192.0.2.1:8080".to_string();
+
+        let rendered = render_ron(&config).unwrap();
+        assert_eq!(parse_ron(&rendered).unwrap(), config);
+        assert_eq!(parse_ron_bare(&rendered).unwrap(), config);
+    }
+}
+
+#[test]
+fn empty_ssid_fixture_loads() {
+    assert_eq!(parse_ron(EMPTY_SSID_RON).unwrap().wifi.ssid, "");
+    assert_eq!(parse_ron_bare(EMPTY_SSID_RON).unwrap().wifi.ssid, "");
+}
+
+#[test]
+fn empty_ssid_does_not_hide_a_different_wrong_value() {
+    let ron = BAD_COUNTRY_RON.replace("ssid: \"home\"", "ssid: \"\"");
+    assert!(ron.contains("ssid: \"\""), "{ron}");
+    let err = parse_ron(&ron).unwrap_err();
+    assert!(matches!(err, ConfigError::InvalidCountry(_)), "got {err:?}");
+}
+
+#[test]
+fn settings_request_with_an_empty_ssid_is_rejected() {
+    let current = parse_ron(FULL_RON).unwrap();
+    for ssid in ["", "  "] {
+        let mut config = current.clone();
+        config.wifi.ssid = ssid.to_string();
+        let body = render_settings_json(&config, false).unwrap();
+        let err = parse_settings_json_with_current(&body, &current).unwrap_err();
+        assert!(matches!(err, ConfigError::EmptySsid), "got {err:?}");
+    }
 }
 
 #[test]
