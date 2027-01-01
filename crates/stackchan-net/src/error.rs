@@ -35,10 +35,9 @@ pub enum ConfigError {
     #[error("RON serialize error: {0}")]
     Serialize(ron::Error),
 
-    /// `wifi.ssid` was empty or whitespace-only after trim. The
-    /// firmware treats an empty SSID as "no Wi-Fi configured" via
-    /// `WifiConfig::default`, but an explicitly-blank value in the
-    /// file is almost always a mistake.
+    /// `wifi.ssid` in a settings request was empty or whitespace-only
+    /// after trim. A file on disk can have an empty SSID, which means
+    /// "no Wi-Fi configured".
     #[error("wifi.ssid is empty or whitespace-only")]
     EmptySsid,
 

@@ -63,12 +63,14 @@ omits a block keeps the firmware's compile-time defaults. Per-field
 documentation, validators, and the rationale behind each default live
 in [`config.rs`](src/config.rs).
 
-[`validate`] is the lenient gate (run on every `PUT /settings` so a
-dashboard form re-submitting a redacted body still works);
-[`validate_for_disk`] is `validate` plus rejection of the literal
-redaction sentinel `"***"` in any secret field, run on the SD-load
-path and on the merged config before `PUT /settings` writes it, so an
-operator can't accidentally persist a redacted snapshot back to disk.
+[`validate`] is the lenient gate for the body of `PUT /settings`. It
+accepts the literal redaction sentinel `"***"`, so a dashboard form that
+re-submits a redacted body still works, and it rejects an empty SSID.
+[`validate_for_disk`] runs on the SD-load path and on the merged config
+before `PUT /settings` writes it. It rejects the sentinel in any secret
+field, so an operator can't accidentally persist a redacted snapshot back
+to disk. It permits an empty SSID, because a file on the SD card can have
+one, which means "no Wi-Fi".
 
 ## Offline-first stance
 

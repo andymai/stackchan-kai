@@ -105,7 +105,7 @@ No `Error` enum — decoder returns `Option<NecCommand>` and treats noise as "no
 RON config parse + validation. Host crate; firmware wraps with `Debug2Format` for `defmt` logging. Validators only fire through `parse_ron` — the firmware's `Config::default()` fallback path never trips them.
 - `Parse(SpannedError)` — RON syntax error / missing field / type mismatch. Inner value carries `(line, col)`.
 - `Serialize(ron::Error)` — RON round-trip failure on `render_ron`. Should not happen with well-formed `Config`; treat as a bug.
-- `EmptySsid` — `wifi.ssid` empty / whitespace-only on disk. Default `WifiConfig` has an empty SSID by design (the offline-first sentinel), but explicit blanks in a written file are almost always mistakes.
+- `EmptySsid` — `wifi.ssid` empty / whitespace-only in a `PUT /settings` body. The robot would go off the network. A file on disk can have an empty SSID: the robot starts without Wi-Fi, keeps the other settings, and waits for a setup over BLE.
 - `InvalidCountry(String)` — `wifi.country` not exactly two **uppercase** ASCII letters. esp-wifi expects ISO-3166 alpha-2 in canonical case (`"US"`, `"JP"`); lowercase silently mis-applies the regulatory mask at the driver layer, so the validator pins the case here.
 - `InvalidHostname(String)` — `mdns.hostname` failed RFC-952 subset (alphanumerics + hyphen, must start with letter, no trailing hyphen, length 1-63).
 - `NoSntpServers` — `time.sntp_servers` empty. Firmware needs at least one candidate.
