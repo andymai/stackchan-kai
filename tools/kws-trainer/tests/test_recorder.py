@@ -346,6 +346,76 @@ class TestRecordCli:
         assert main(["--source", "255.255.255.255", *args]) == 2
         assert "cannot reach --source 255.255.255.255" in caplog.text
 
+    def test_names_a_bind_address_that_is_not_on_this_host(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # RFC 5737 keeps this address for documentation.
+        args = ["--bind-addr", "192.0.2.1", *self._args(0, tmp_path / "out.wav")]
+        assert main(["--source", "127.0.0.1", *args]) == 2
+        errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert "cannot listen on 192.0.2.1:0 (--bind-addr, --listen-port)" in errors[0]
+
+    def test_names_a_port_that_is_out_of_range(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        assert main(["--source", "127.0.0.1", *self._args(65_536, tmp_path / "out.wav")]) == 2
+        assert "cannot listen on 127.0.0.1:65536 " in caplog.text
+
+    def test_does_not_blame_the_options_for_a_receive_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        class Socket(socket.socket):
+            def recvfrom(self, bufsize: int, flags: int = 0) -> tuple[bytes, tuple[str, int]]:
+                raise OSError(errno.ENETDOWN, "network is down")
+
+        monkeypatch.setattr("kws_trainer.recorder.socket.socket", Socket)
+        with pytest.raises(OSError, match="network is down"):
+            main(["--source", "127.0.0.1", *self._args(0, tmp_path / "out.wav")])
+        assert "cannot listen" not in caplog.text
+
+    def test_names_a_port_that_is_in_use(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
+            other.bind(("127.0.0.1", 0))
+            port = other.getsockname()[1]
+            assert main(["--source", "127.0.0.1", *self._args(port, tmp_path / "out.wav")]) == 2
+        assert f"cannot listen on 127.0.0.1:{port} " in caplog.text
+
+    def test_refuses_a_bind_address_with_no_address(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        args = ["--bind-addr", "no-such-host.invalid", *self._args(5005, tmp_path / "out.wav")]
+        with pytest.raises(SystemExit) as stop:
+            main(["--source", "127.0.0.1", *args])
+        assert stop.value.code == 2
+        error = capsys.readouterr().err
+        assert "argument --bind-addr: no IPv4 address for 'no-such-host.invalid'" in error
+
+    @pytest.mark.parametrize(
+        ("bind_addr", "expected"), [("0", "0.0.0.0"), ("0.0.0.0", "0.0.0.0"), ("", "127.0.0.1")]
+    )
+    def test_short_form_of_the_any_address_gets_the_same_text(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        bind_addr: str,
+        expected: str,
+    ) -> None:
+        used: list[object] = []
+
+        def no_audio(**kwargs: object) -> tuple[bytes, RecordingStats]:
+            used.append(kwargs["bind_addr"])
+            return b"", RecordingStats()
+
+        monkeypatch.setattr("kws_trainer.cli.record.record", no_audio)
+        args = ["--bind-addr", bind_addr, *self._args(5005, tmp_path / "out.wav")]
+        assert main(["--source", "127.0.0.1", *args]) == 2
+        assert used == [expected]
+        assert ("set --bind-addr to 0.0.0.0" in caplog.text) == (expected != "0.0.0.0")
+
     @pytest.mark.parametrize("source", ["", "0.0.0.0", "no-such-robot.invalid"])
     def test_refuses_a_source_with_no_address(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str], source: str

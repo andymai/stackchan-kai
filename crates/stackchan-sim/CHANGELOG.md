@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.3](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.27.2...stackchan-sim-v0.27.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **net:** load a settings file that has an empty Wi-Fi name ([#742](https://github.com/andymai/stackchan-kai/issues/742)) ([9f3e84a](https://github.com/andymai/stackchan-kai/commit/9f3e84af7413e79773bb170ba77915529f5c5fec))
+
 ## [0.27.2](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.27.1...stackchan-sim-v0.27.2) (2026-12-28)
 
 ## [0.27.1](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.27.0...stackchan-sim-v0.27.1) (2026-12-28)
@@ -11,63 +18,7 @@
 
 ## [0.27.0](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.26.0...stackchan-sim-v0.27.0) (2026-12-28)
 
-
-### ⚠ BREAKING CHANGES
-
-* **ota:** Flash each robot one time over USB before the next update over the network. A robot with older firmware refuses a new image with status 400. Export the new STACKCHAN_OTA_PUBLIC_KEY that `just ota pubkey <key>` prints, and then run `just fmr`.
-
-### Features
-
-* **core:** decorator overlay layer + 3 trigger modifiers ([#223](https://github.com/andymai/stackchan-kai/issues/223)) ([057e56e](https://github.com/andymai/stackchan-kai/commit/057e56e5d3ae8b585858fdd0b963a836ae72232b))
-* **core:** expand emotion palette with 7 new variants ([#216](https://github.com/andymai/stackchan-kai/issues/216)) ([21f6b20](https://github.com/andymai/stackchan-kai/commit/21f6b20dd497f82f8f9efbda134b87869e5f69f4))
-* **core:** face-level Thinking state across the sidecar round-trip ([#394](https://github.com/andymai/stackchan-kai/issues/394)) ([4a3fdfd](https://github.com/andymai/stackchan-kai/commit/4a3fdfddab93f4b3af024725b314072fdff4e577))
-* **core:** HeadFromBodyGesture — randomized head nudge on swipe / press ([#285](https://github.com/andymai/stackchan-kai/issues/285)) ([1b8f5da](https://github.com/andymai/stackchan-kai/commit/1b8f5daf9c570ad25a8211997c7ca4e5edb2fbb6))
-* **core:** mood presets + closed-eye smile on Petted ([#219](https://github.com/andymai/stackchan-kai/issues/219)) ([03c4a51](https://github.com/andymai/stackchan-kai/commit/03c4a51583f7f029de272014dad69faf81a0a984))
-* **core:** rounded-square eyes, smile-arc closed eye, gradient cheeks ([#357](https://github.com/andymai/stackchan-kai/issues/357)) ([89d8f8a](https://github.com/andymai/stackchan-kai/commit/89d8f8a3cb5d5f93cc0d50d22ebce89c2f8837c2))
-* **core:** speech-bubble overlay primitive ([#240](https://github.com/andymai/stackchan-kai/issues/240)) ([fe98f66](https://github.com/andymai/stackchan-kai/commit/fe98f66d8e8185b55a0e8e7e6adf9763cd519c23))
-* dance choreography — POST /dance keyframe stream + DancePlayer modifier ([#288](https://github.com/andymai/stackchan-kai/issues/288)) ([2695ed0](https://github.com/andymai/stackchan-kai/commit/2695ed06de7679d856f3685fc76d184958501951))
-* face geometry presets — POST /face-geometry + selectable silhouettes ([#290](https://github.com/andymai/stackchan-kai/issues/290)) ([cbe2d4f](https://github.com/andymai/stackchan-kai/commit/cbe2d4f1f354ae0d534e1718f5cc0272b1fa1ef0))
-* **ota:** sign firmware updates with SLH-DSA as well as Ed25519 ([#701](https://github.com/andymai/stackchan-kai/issues/701)) ([de8652f](https://github.com/andymai/stackchan-kai/commit/de8652f9d0ff90bbbca5ae872b3376448df8fa6f))
-* **sim:** offline STACKCHAN.RON appearance CLI ([#569](https://github.com/andymai/stackchan-kai/issues/569)) ([9792aa3](https://github.com/andymai/stackchan-kai/commit/9792aa312daeb75dca97ec5b547e5ad415340c45))
-* **sim:** sc-ota signer and just recipes for POST /firmware/update ([#660](https://github.com/andymai/stackchan-kai/issues/660)) ([5475e62](https://github.com/andymai/stackchan-kai/commit/5475e62503ad0e9c20eb81727c0ce88dbc3d5bfd))
-
-
-### Bug Fixes
-
-* **core:** use slice fill for LED ring frame ([#629](https://github.com/andymai/stackchan-kai/issues/629)) ([abbac3f](https://github.com/andymai/stackchan-kai/commit/abbac3f0987b9d580bb599544187a4500a7c2436))
-* **deps:** move the workspace crates to heapless 0.9.4 ([#681](https://github.com/andymai/stackchan-kai/issues/681)) ([438f6aa](https://github.com/andymai/stackchan-kai/commit/438f6aa0072d6493171c3aba8e68cc194d1d3d21))
-* restore the sc-ota bin gate and keep bindgen off host include dirs ([#668](https://github.com/andymai/stackchan-kai/issues/668)) ([28221b6](https://github.com/andymai/stackchan-kai/commit/28221b6712f7d02f19fa30ccec22eb8fb5fd6307))
-* **sim:** show the --ssid flag of sc-config and refuse an empty value ([#706](https://github.com/andymai/stackchan-kai/issues/706)) ([eadf8ce](https://github.com/andymai/stackchan-kai/commit/eadf8cecb46d4074337f7090703992b996536113))
-
 ## [0.26.0](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.25.0...stackchan-sim-v0.26.0) (2026-12-28)
-
-
-### ⚠ BREAKING CHANGES
-
-* **ota:** Flash each robot one time over USB before the next update over the network. A robot with older firmware refuses a new image with status 400. Export the new STACKCHAN_OTA_PUBLIC_KEY that `just ota pubkey <key>` prints, and then run `just fmr`.
-
-### Features
-
-* **core:** decorator overlay layer + 3 trigger modifiers ([#223](https://github.com/andymai/stackchan-kai/issues/223)) ([057e56e](https://github.com/andymai/stackchan-kai/commit/057e56e5d3ae8b585858fdd0b963a836ae72232b))
-* **core:** expand emotion palette with 7 new variants ([#216](https://github.com/andymai/stackchan-kai/issues/216)) ([21f6b20](https://github.com/andymai/stackchan-kai/commit/21f6b20dd497f82f8f9efbda134b87869e5f69f4))
-* **core:** face-level Thinking state across the sidecar round-trip ([#394](https://github.com/andymai/stackchan-kai/issues/394)) ([4a3fdfd](https://github.com/andymai/stackchan-kai/commit/4a3fdfddab93f4b3af024725b314072fdff4e577))
-* **core:** HeadFromBodyGesture — randomized head nudge on swipe / press ([#285](https://github.com/andymai/stackchan-kai/issues/285)) ([1b8f5da](https://github.com/andymai/stackchan-kai/commit/1b8f5daf9c570ad25a8211997c7ca4e5edb2fbb6))
-* **core:** mood presets + closed-eye smile on Petted ([#219](https://github.com/andymai/stackchan-kai/issues/219)) ([03c4a51](https://github.com/andymai/stackchan-kai/commit/03c4a51583f7f029de272014dad69faf81a0a984))
-* **core:** rounded-square eyes, smile-arc closed eye, gradient cheeks ([#357](https://github.com/andymai/stackchan-kai/issues/357)) ([89d8f8a](https://github.com/andymai/stackchan-kai/commit/89d8f8a3cb5d5f93cc0d50d22ebce89c2f8837c2))
-* **core:** speech-bubble overlay primitive ([#240](https://github.com/andymai/stackchan-kai/issues/240)) ([fe98f66](https://github.com/andymai/stackchan-kai/commit/fe98f66d8e8185b55a0e8e7e6adf9763cd519c23))
-* dance choreography — POST /dance keyframe stream + DancePlayer modifier ([#288](https://github.com/andymai/stackchan-kai/issues/288)) ([2695ed0](https://github.com/andymai/stackchan-kai/commit/2695ed06de7679d856f3685fc76d184958501951))
-* face geometry presets — POST /face-geometry + selectable silhouettes ([#290](https://github.com/andymai/stackchan-kai/issues/290)) ([cbe2d4f](https://github.com/andymai/stackchan-kai/commit/cbe2d4f1f354ae0d534e1718f5cc0272b1fa1ef0))
-* **ota:** sign firmware updates with SLH-DSA as well as Ed25519 ([#701](https://github.com/andymai/stackchan-kai/issues/701)) ([de8652f](https://github.com/andymai/stackchan-kai/commit/de8652f9d0ff90bbbca5ae872b3376448df8fa6f))
-* **sim:** offline STACKCHAN.RON appearance CLI ([#569](https://github.com/andymai/stackchan-kai/issues/569)) ([9792aa3](https://github.com/andymai/stackchan-kai/commit/9792aa312daeb75dca97ec5b547e5ad415340c45))
-* **sim:** sc-ota signer and just recipes for POST /firmware/update ([#660](https://github.com/andymai/stackchan-kai/issues/660)) ([5475e62](https://github.com/andymai/stackchan-kai/commit/5475e62503ad0e9c20eb81727c0ce88dbc3d5bfd))
-
-
-### Bug Fixes
-
-* **core:** use slice fill for LED ring frame ([#629](https://github.com/andymai/stackchan-kai/issues/629)) ([abbac3f](https://github.com/andymai/stackchan-kai/commit/abbac3f0987b9d580bb599544187a4500a7c2436))
-* **deps:** move the workspace crates to heapless 0.9.4 ([#681](https://github.com/andymai/stackchan-kai/issues/681)) ([438f6aa](https://github.com/andymai/stackchan-kai/commit/438f6aa0072d6493171c3aba8e68cc194d1d3d21))
-* restore the sc-ota bin gate and keep bindgen off host include dirs ([#668](https://github.com/andymai/stackchan-kai/issues/668)) ([28221b6](https://github.com/andymai/stackchan-kai/commit/28221b6712f7d02f19fa30ccec22eb8fb5fd6307))
-* **sim:** show the --ssid flag of sc-config and refuse an empty value ([#706](https://github.com/andymai/stackchan-kai/issues/706)) ([eadf8ce](https://github.com/andymai/stackchan-kai/commit/eadf8cecb46d4074337f7090703992b996536113))
 
 ## [0.25.0](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.24.7...stackchan-sim-v0.25.0) (2026-12-28)
 

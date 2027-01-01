@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import time
@@ -428,7 +429,9 @@ def create_app(
         if tts is not None:
             t_tts0 = time.perf_counter()
             try:
-                result = await tts.synthesize(short)
+                result = await asyncio.wait_for(
+                    tts.synthesize(short), timeout=max(0.0, deadline - time.monotonic())
+                )
                 token = await cache.put(
                     result.pcm,
                     provider=result.provider,
@@ -445,6 +448,15 @@ def create_app(
                         "tts_voice": result.voice,
                         "tts_ms": tts_ms,
                         "audio_duration_s": result.duration_seconds,
+                    },
+                )
+            except TimeoutError:
+                _LOG.warning(
+                    "listen.tts.timeout",
+                    extra={
+                        "request_id": request_id,
+                        "session_id": session_id,
+                        "tts_ms": int((time.perf_counter() - t_tts0) * 1000),
                     },
                 )
             except TTSError as exc:

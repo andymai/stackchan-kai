@@ -1,4 +1,6 @@
 import asyncio
+import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from stackchan_sidecar.app import create_app
 from stackchan_sidecar.config import Settings
 from stackchan_sidecar.llm import Emotion, Reply
 from stackchan_sidecar.session_store import Turn
+from stackchan_sidecar.tts import TTSResult
 
 from .conftest import TEST_TOKEN, FakeLLM, FakeSTT
 
@@ -47,6 +50,14 @@ class SlowLLM:
     ) -> Reply:
         await asyncio.sleep(10)
         return Reply(short="never", full="never", emotion=Emotion.NEUTRAL)
+
+
+class SlowTTS:
+    name = "slow"
+
+    async def synthesize(self, text: str) -> TTSResult:
+        await asyncio.sleep(3)
+        return TTSResult(pcm=b"\x00\x00", provider=self.name, voice="never")
 
 
 class FlakySTT:
@@ -120,6 +131,36 @@ def test_llm_timeout_returns_envelope(
     body = r.json()
     assert body["error"]["code"] == "llm_timeout"
     assert body["error"]["stage"] == "llm"
+
+
+def test_slow_speech_step_returns_the_text_without_audio(
+    fast_settings: Settings,
+    fake_stt: FakeSTT,
+    fake_llm: FakeLLM,
+    auth_headers: dict[str, str],
+    pcm_payload: bytes,
+) -> None:
+    app = create_app(fast_settings, fake_stt, fake_llm, tts=SlowTTS())
+    with TestClient(app) as c:
+        start = time.monotonic()
+        r = c.post(
+            "/v1/listen",
+            content=pcm_payload,
+            headers={**auth_headers, "Content-Type": _AUDIO_CT},
+        )
+        elapsed = time.monotonic() - start
+    assert r.status_code == 200
+    assert r.json() == {"text": "hi friend!", "emotion": "happy", "audio_url": None}
+    assert elapsed < 2
+
+
+def test_default_deadline_ends_before_the_robot_stops_the_request() -> None:
+    firmware = Path(__file__).parents[2] / "crates/stackchan-firmware/src/agent_sidecar.rs"
+    limit = re.search(r"const REQUEST_TIMEOUT_MS: u64 = ([\d_]+);", firmware.read_text("utf-8"))
+    assert limit
+    # The robot also uses this time to connect and to send the audio.
+    default = Settings.model_fields["total_timeout_seconds"].default
+    assert default + 2 <= int(limit[1]) / 1000
 
 
 def test_stt_transient_then_success(

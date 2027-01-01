@@ -48,7 +48,9 @@ class Settings(BaseSettings):
 
     stt_timeout_seconds: float = Field(default=10.0, gt=0.0)
     llm_timeout_seconds: float = Field(default=20.0, gt=0.0)
-    total_timeout_seconds: float = Field(default=30.0, gt=0.0)
+    # The firmware stops the request after 15 s (`REQUEST_TIMEOUT_MS`), and its
+    # limit includes the upload of the audio.
+    total_timeout_seconds: float = Field(default=13.0, gt=0.0)
     stt_max_attempts: int = Field(default=2, ge=1)
     llm_max_attempts: int = Field(default=2, ge=1)
     retry_initial_backoff_seconds: float = Field(default=0.5, ge=0.0)

@@ -50,3 +50,10 @@ jobs:
 
       - name: Pytest
         run: uv run pytest
+
+      - name: Mypy with the eval extra
+        if: matrix.tool == 'kws-trainer'
+        # The cache of the Mypy step hides the packages that came after it.
+        run: |
+          uv sync --frozen --extra eval
+          uv run --no-sync mypy --cache-dir=/dev/null
