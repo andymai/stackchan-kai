@@ -1,0 +1,191 @@
+.github/workflows/tools.yml
+  s_2081e8468b72cd::t_05660c7aac7451 1-52
+.release-please-manifest.json
+  s_2081e8468b72cd::t_1c2eaff2179606 3,6,11,23
+CHANGELOG.md
+  s_2081e8468b72cd::t_7ac474629d5cd8 299-301
+Cargo.lock
+  s_2081e8468b72cd::t_aa3377536b9d23 616,5041,5097,5109
+README.md
+  s_2081e8468b72cd::t_6337b2c7c9bb17 86
+crates/bm8563/CHANGELOG.md
+  s_2081e8468b72cd::t_1fa6172053eb8c 3-9
+crates/bm8563/Cargo.toml
+  s_2081e8468b72cd::t_dec6e0d454bfcf 3
+crates/bm8563/src/lib.rs
+  s_2081e8468b72cd::t_dc3d2adffc2d95 536
+crates/stackchan-firmware/CHANGELOG.md
+  s_2081e8468b72cd::t_7c8d30d0f00a0e 3-13
+crates/stackchan-firmware/Cargo.toml
+  s_2081e8468b72cd::t_1d90c583f00dc7 3
+crates/stackchan-firmware/README.md
+  s_2081e8468b72cd::t_0f737489a09347 124-126,154-157,192
+crates/stackchan-firmware/src/net/http.rs
+  s_2081e8468b72cd::t_2aee67729d2528 106,115,119-124,152,166-167,419-420,423-426,728-729
+crates/stackchan-net/CHANGELOG.md
+  s_2081e8468b72cd::t_f1e612f24eb6f3 3-23
+crates/stackchan-net/Cargo.toml
+  s_2081e8468b72cd::t_d4e108b1ae64d0 3
+crates/stackchan-net/README.md
+  s_2081e8468b72cd::t_e1d4f50d7d6b09 89
+crates/stackchan-net/src/bare.rs
+  s_2081e8468b72cd::t_f462db085b251c 491
+crates/stackchan-net/src/bare_json.rs
+  s_2081e8468b72cd::t_39c5de0d05e713 2429-2442
+crates/stackchan-net/src/config.rs
+  s_2081e8468b72cd::t_d4f876ac58dd16 25-26,36,151-154,158
+crates/stackchan-net/src/http_auth.rs
+  s_2081e8468b72cd::t_fc70b15694d9ff 1-123
+crates/stackchan-net/src/http_command.rs
+  s_2081e8468b72cd::t_873363d787350a 830-832
+crates/stackchan-net/src/lib.rs
+  s_2081e8468b72cd::t_a27cdb4a3cbe67 60
+crates/stackchan-sim/CHANGELOG.md
+  s_2081e8468b72cd::t_4b3c2b877b1386 3-13
+crates/stackchan-sim/Cargo.toml
+  s_2081e8468b72cd::t_06062cacea52f0 3
+crates/stackchan-sim/README.md
+  s_2081e8468b72cd::t_f17dd5fc1d8223 84
+crates/stackchan-sim/src/bin/config.rs
+  s_2081e8468b72cd::t_5fc42525054257 70,78,146,220-236
+crates/stackchan-sim/tests/http_reference.rs
+  s_2081e8468b72cd::t_3e9b08d19ca91c 1-34
+design/README.md
+  s_2081e8468b72cd::t_6aacb8ffa823e1 13-16
+design/tokens.css
+  s_2081e8468b72cd::t_4b292342a28eda 114
+docs/behavior.md
+  s_2081e8468b72cd::t_dd6d33065266a5 25-33,35,37,41-49,77,81-83
+docs/http.md
+  s_2081e8468b72cd::t_d8bde21ed4e96b 11-12,24,30-31,33-34,43-44,46-47,62,64-65,68-69,109-111,202-229,427,430-440,459-465,490-499,565,573,601-613,631,633-634,636-648,656,681-687,691-692
+docs/voice.md
+  s_2081e8468b72cd::t_c7a50cb63e535a 212
+sidecar/Dockerfile
+  s_2081e8468b72cd::t_5a0a4f88855669 38-40
+sidecar/README.md
+  s_2081e8468b72cd::t_ed3f2accdb5aa3 31-33,62-65,99-103,107,109-110,122,132,153-198,201,219-245,256-270
+sidecar/config.example.toml
+  s_2081e8468b72cd::t_4f02e89539bc3e 1-2,13-20
+sidecar/docker-compose.yml
+  s_2081e8468b72cd::t_34754143b6ce53 9
+sidecar/src/stackchan_sidecar/__main__.py
+  s_2081e8468b72cd::t_034722ad956235 14,16-20,22,24-29,31-34,39,41-44,46,48-52,54-57
+sidecar/src/stackchan_sidecar/app.py
+  s_2081e8468b72cd::t_e5b90e7632e9a0 5,21,121-125,352-361
+sidecar/src/stackchan_sidecar/auth.py
+  s_2081e8468b72cd::t_7202b6f131e885 21
+sidecar/src/stackchan_sidecar/companion.py
+  s_2081e8468b72cd::t_ddda674c3b3c12 4-5,13-17,25-27,32-33,36-37,54-65,76-95,108-157,168,197,214-215,217-224,226-228,232,238,262-270,287
+sidecar/src/stackchan_sidecar/companion_sessions.py
+  s_2081e8468b72cd::t_31e276c55b23fb 1-40
+sidecar/src/stackchan_sidecar/config.py
+  s_2081e8468b72cd::t_938e8bb646f76e 7-21,32-35,92-102,140
+sidecar/src/stackchan_sidecar/errors.py
+  s_2081e8468b72cd::t_4b7eee18a2d99b 38,83-85
+sidecar/src/stackchan_sidecar/keep_alive.py
+  s_2081e8468b72cd::t_8349162157aafc 1-53
+sidecar/src/stackchan_sidecar/llm/anthropic.py
+  s_2081e8468b72cd::t_ba2188c92fd930 10-11,49
+sidecar/src/stackchan_sidecar/llm/ollama.py
+  s_2081e8468b72cd::t_32d3db05c61561 14-15,21
+sidecar/src/stackchan_sidecar/llm/openai.py
+  s_2081e8468b72cd::t_16826636294049 11-12,53
+sidecar/src/stackchan_sidecar/stt/deepgram.py
+  s_2081e8468b72cd::t_28019b8a56490f 1,4,11,18,28-35,44-46
+sidecar/src/stackchan_sidecar/stt/faster_whisper.py
+  s_2081e8468b72cd::t_f59532159637ff 6-7,10-23,25-30,41
+sidecar/src/stackchan_sidecar/stt/openai_whisper.py
+  s_2081e8468b72cd::t_391cb5aebb45c2 6-7,20,23,32
+sidecar/src/stackchan_sidecar/tts/_audio.py
+  s_2081e8468b72cd::t_e5db0184f7ab4c 71-72
+sidecar/src/stackchan_sidecar/tts/elevenlabs.py
+  s_2081e8468b72cd::t_d2b923f7e84a06 16,45,60,83-85
+sidecar/src/stackchan_sidecar/tts/piper.py
+  s_2081e8468b72cd::t_19362901454b61 64-67
+sidecar/tests/test_app_resilience.py
+  s_2081e8468b72cd::t_f7ee39f5aa09fa 181-208
+sidecar/tests/test_auth.py
+  s_2081e8468b72cd::t_e2820d883fe6b8 43-51
+sidecar/tests/test_companion.py
+  s_2081e8468b72cd::t_c7722149c121ba 3-5,7,10,13,15,23-25,51,59,66-72,75,77-78,81-82,87-94,99-104,108-111,116-430,432-436,440,494,504,508-540,543-548,551-554,556-560,563-564,575,579-617,632,639,641
+sidecar/tests/test_companion_sessions.py
+  s_2081e8468b72cd::t_244fdd7d1026c1 1-27
+sidecar/tests/test_config.py
+  s_2081e8468b72cd::t_45442b60c6c77b 3,73-126
+sidecar/tests/test_keep_alive.py
+  s_2081e8468b72cd::t_1abf51456a22ca 1-185
+sidecar/tests/test_main.py
+  s_2081e8468b72cd::t_3b3f194883e55c 1-148
+sidecar/tests/test_tts_audio.py
+  s_2081e8468b72cd::t_d133799faae033 103-111
+sidecar/tests/test_tts_elevenlabs.py
+  s_2081e8468b72cd::t_253e02f5fb4f14 24
+sidecar/tests/test_tts_piper.py
+  s_2081e8468b72cd::t_04a131062cac4f 13,110-111,114,116,124-146
+sidecar/web/README.md
+  s_2081e8468b72cd::t_9dc113d72cece6 7-12,50
+sidecar/web/index.html
+  s_2081e8468b72cd::t_90d44b1271b4bb 2,73-97
+sidecar/web/package-lock.json
+  s_2081e8468b72cd::t_b01628a71c4d52 16,19-22,25-26,29-35,39-41,43,47-49,64-66,81-83,98-100,115-117,132-134,152-154,172-174,192-194,212-214,232-234,252-254,269-271,279,282,286-288,303-305,320-322,420-422,436-446,450-452,471-473,492-494,513-515,534-536,555-557,562-564,579-581,586-588,603-605,610-612,627-629,634-636,651-653,672-674,700-702,718-735,757-759,777,779,786-788,792,802-817,821-823,827,868-870,874-877,890-891,895
+sidecar/web/package.json
+  s_2081e8468b72cd::t_4730ce614d3f50 17
+sidecar/web/src/actions.ts
+  s_2081e8468b72cd::t_5b83f7f87b8ea2 1-2,7-14,21-27,29
+sidecar/web/src/main.ts
+  s_2081e8468b72cd::t_a3e9d12677802d 8,140-141,143-144,167
+sidecar/web/src/session.ts
+  s_2081e8468b72cd::t_f87ccc8e9df3b4 1-78
+sidecar/web/src/state.ts
+  s_2081e8468b72cd::t_9a9bd238f50782 1-2,89-100,114,118,150-154
+sidecar/web/src/styles.css
+  s_2081e8468b72cd::t_2c9c44f1b2fe6b 221-273
+sidecar/web/vite.config.ts
+  s_2081e8468b72cd::t_7bd3342a25edbd 4-6,17
+tools/bench-trim/src/bench_trim/trim.py
+  s_2081e8468b72cd::t_71406e37f28277 60,68,75-76,96-97
+tools/bench-trim/tests/test_cli.py
+  s_2081e8468b72cd::t_c53ecb5972d0ef 1-91
+tools/kws-trainer/README.md
+  s_2081e8468b72cd::t_6039152f1055d3 48-49,54-60,88-90
+tools/kws-trainer/src/kws_trainer/cli/build_dataset.py
+  s_2081e8468b72cd::t_ac036e205ec25c 131-141
+tools/kws-trainer/src/kws_trainer/cli/eval.py
+  s_2081e8468b72cd::t_cc5a67259e4acd 116-118
+tools/kws-trainer/src/kws_trainer/cli/record.py
+  s_2081e8468b72cd::t_d67d785ecd6348 8-9,18,23,26,33-45,55-61,83-86,105-110,112-113,115,121-122,125-140,142-148,150-153,155-157
+tools/kws-trainer/src/kws_trainer/dataset.py
+  s_2081e8468b72cd::t_3ef09a13826ef9 46,168-169,219-220,246-253,302-305
+tools/kws-trainer/src/kws_trainer/recorder.py
+  s_2081e8468b72cd::t_8bd63cb59a80f9 9-12,17,44-45,56-57,142-149,154-155,158-159,181-183,186-196
+tools/kws-trainer/tests/test_build_dataset_cli.py
+  s_2081e8468b72cd::t_b24fdfba862013 1-48
+tools/kws-trainer/tests/test_dataset.py
+  s_2081e8468b72cd::t_7d97ed4ef26a5d 187-200,245-271
+tools/kws-trainer/tests/test_eval_cli.py
+  s_2081e8468b72cd::t_14ad0da71165e0 1-23
+tools/kws-trainer/tests/test_recorder.py
+  s_2081e8468b72cd::t_9518708ad1c610 11,13,19-20,25,45-66,213,241,250-284,287-362
+tools/lens-calibration/src/lens_calibration/parser.py
+  s_2081e8468b72cd::t_3db77696925a4d 22-25,45,70-71,106-108
+web/src/auth.ts
+  s_2081e8468b72cd::t_9aa890cf20027c 1-2,4,24-43,50-60
+web/src/components/Settings.tsx
+  s_2081e8468b72cd::t_e6d2b278196ccf 240-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5f7898591acb62eb6988172b651fbf6917f57fd7",
+  "prompts": {},
+  "sessions": {
+    "s_2081e8468b72cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d8e9eb5-03b3-4dd1-854e-0fb9d690fc33",
+        "model": "unknown"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}

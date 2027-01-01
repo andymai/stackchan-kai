@@ -1,0 +1,19 @@
+Cargo.lock
+  s_450504ca0195b3::t_c55b42356cc419 6729,6731,6788,6790,6931,6933,6959,6961
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a24d5070d041eab1321e1521ee9243741225a488",
+  "prompts": {},
+  "sessions": {
+    "s_450504ca0195b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "457f66cd-3aa8-45aa-a8b3-e07ffd701956",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}

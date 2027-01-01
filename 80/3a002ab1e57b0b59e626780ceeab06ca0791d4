@@ -1,0 +1,19 @@
+crates/stackchan-firmware/src/desktop_control.rs
+  s_2081e8468b72cd::t_be3be6e3172993 172-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "803a002ab1e57b0b59e626780ceeab06ca0791d4",
+  "prompts": {},
+  "sessions": {
+    "s_2081e8468b72cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d8e9eb5-03b3-4dd1-854e-0fb9d690fc33",
+        "model": "unknown"
+      },
+      "human_author": "Andy Aragon <hi@andymai.com>"
+    }
+  }
+}
