@@ -235,7 +235,9 @@ provider. The sidecar does not start with an unknown code.
 
 - `faster_whisper`: the default model `base.en` knows only English. For a
   different language, set `stt_model` too, for example to `base`. Cantonese
-  (`yue`) needs a newer model, for example `large-v3`.
+  (`yue`) needs a newer model, for example `large-v3`. The `distil-large`
+  models know only English. In a folder of your own, the sidecar cannot see
+  this for a `distil-large` model, so use one only with `en`.
 - `deepgram`: the language tags of the Deepgram documentation work too, such as
   `pt-BR`, or `multi` for the multilingual mode.
 

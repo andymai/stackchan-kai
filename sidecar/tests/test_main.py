@@ -1,10 +1,12 @@
 import os
 import sys
 import types
+from pathlib import Path
 
 import httpx
 import pytest
 
+import stackchan_sidecar.stt as stt_package
 from stackchan_sidecar.__main__ import _build_llm, _build_stt
 from stackchan_sidecar.config import Settings
 
@@ -46,6 +48,8 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> None:
     module.WhisperModel = FakeWhisperModel  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "faster_whisper", module)
     monkeypatch.delitem(sys.modules, "stackchan_sidecar.stt.faster_whisper", raising=False)
+    # `from .stt import faster_whisper` takes this attribute before `sys.modules`.
+    monkeypatch.delattr(stt_package, "faster_whisper", raising=False)
 
 
 def _model_name(provider: object) -> str:
@@ -107,6 +111,53 @@ def test_model_with_the_token_for_cantonese_starts() -> None:
 def test_english_only_model_with_a_custom_name_refuses_a_different_language() -> None:
     with pytest.raises(RuntimeError, match="my-english-model does not know stt_language=ja"):
         _build_stt(_settings(stt_language="ja", stt_model="my-english-model"))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "distil-large-v2",
+        "distil-large-v3",
+        "distil-large-v3.5",
+        "Systran/faster-distil-whisper-large-v3",
+        "distil-whisper/distil-large-v3.5-ct2",
+    ],
+)
+def test_english_distil_model_refuses_a_different_language_before_the_download(
+    monkeypatch: pytest.MonkeyPatch, model: str
+) -> None:
+    assert _model_name(_build_stt(_settings(stt_model=model))) == model
+
+    def download(*_: object, **__: object) -> None:
+        raise OSError("no network")
+
+    monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel", download)
+    with pytest.raises(RuntimeError, match=f"model {model} does not know stt_language=ja"):
+        _build_stt(_settings(stt_language="ja", stt_model=model))
+
+
+def test_distil_model_for_a_different_language_starts() -> None:
+    model = "example/distil-large-v3-german"
+    stt = _build_stt(_settings(stt_language="ja", stt_model=model))
+    assert _model_name(stt) == model
+
+
+@pytest.mark.parametrize("folder", ["whisper.en", "distil-large-v3"])
+def test_model_in_a_folder_is_not_refused_for_its_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    (tmp_path / folder).mkdir()
+    monkeypatch.chdir(tmp_path)
+    for model in (folder, str(tmp_path / folder)):
+        stt = _build_stt(_settings(stt_language="ja", stt_model=model))
+        assert _model_name(stt) == model
+
+
+def test_english_model_in_a_folder_refuses_a_different_language(tmp_path: Path) -> None:
+    folder = tmp_path / "english.en"
+    folder.mkdir()
+    with pytest.raises(RuntimeError, match="does not know stt_language=ja"):
+        _build_stt(_settings(stt_language="ja", stt_model=str(folder)))
 
 
 @pytest.mark.parametrize(

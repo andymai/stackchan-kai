@@ -1,9 +1,24 @@
 import asyncio
+import re
+from pathlib import Path
 
 import numpy as np
 from faster_whisper import WhisperModel
 
 DEFAULT_MODEL = "base.en"
+
+# These models have the vocabulary of a multilingual model, so the library
+# reports that they know each language. Their training was only in English.
+_ENGLISH_DISTIL_MODEL = re.compile(
+    r"(systran/faster-|distil-whisper/)?distil-(whisper-)?large-v[\d.]+(-ct2)?", re.IGNORECASE
+)
+
+
+def _is_english_model(model_name: str) -> bool:
+    # A folder has a name that a person selected, so the name proves nothing.
+    if Path(model_name).is_dir():
+        return False
+    return model_name.endswith(".en") or _ENGLISH_DISTIL_MODEL.fullmatch(model_name) is not None
 
 
 class FasterWhisperSTT:
@@ -18,8 +33,8 @@ class FasterWhisperSTT:
             f"The speech model {model_name} does not know stt_language={language}. "
             f"Set stt_model to a model that knows it, for example {example}."
         )
-        # The suffix gives the answer before the download of the model.
-        if model_name.endswith(".en") and language != "en":
+        # The name gives the answer before the download of the model.
+        if language != "en" and _is_english_model(model_name):
             raise wrong_model
         self._model = WhisperModel(model_name, device=device, compute_type="int8")
         # The library gives the same list for each multilingual model, also when
