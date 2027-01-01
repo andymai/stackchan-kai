@@ -3,16 +3,20 @@
 End-to-end synthesis (calling a real `piper` binary with a real
 voice model) is covered by on-host smoke tests, not the unit suite —
 the model file is ~50 MB and the binary is not in the CI image.
-These tests mock the subprocess layer so the wrapping contract
-(setup errors, error stages, voice naming) is pinned everywhere.
+These tests run a small script in place of `piper`, so the wrapping
+contract (setup errors, error stages, voice naming, the end of the
+process) is pinned everywhere.
 """
 
 from __future__ import annotations
 
-import subprocess
-import wave
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import time
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -21,6 +25,19 @@ from stackchan_sidecar.tts import PiperProvider, TTSError
 
 def _patch_piper_available(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("stackchan_sidecar.tts.piper.shutil.which", lambda _: "/usr/bin/piper")
+
+
+def _provider_with_script(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: str, speaker_id: int | None = None
+) -> PiperProvider:
+    """Return a provider that runs the Python ``script`` as ``piper``."""
+    binary = tmp_path / "piper"
+    binary.write_text(f"#!{sys.executable}\n{script}")
+    binary.chmod(0o755)
+    monkeypatch.setattr("stackchan_sidecar.tts.piper.shutil.which", lambda _: str(binary))
+    model = tmp_path / "voice.onnx"
+    model.write_bytes(b"x")
+    return PiperProvider(model_path=model, speaker_id=speaker_id)
 
 
 @pytest.mark.asyncio
@@ -63,64 +80,79 @@ async def test_rejects_empty_text(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
 async def test_subprocess_failure_surfaces_as_synthesize_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _patch_piper_available(monkeypatch)
-    fake_model = tmp_path / "voice.onnx"
-    fake_model.write_bytes(b"x")
-
-    def fake_run(*_a: Any, **_kw: Any) -> subprocess.CompletedProcess[str]:
-        raise subprocess.CalledProcessError(returncode=1, cmd=["piper"], stderr="model load failed")
-
-    monkeypatch.setattr("stackchan_sidecar.tts._audio.subprocess.run", fake_run)
+    provider = _provider_with_script(
+        monkeypatch, tmp_path, "import sys\nsys.exit('model load failed')"
+    )
     with pytest.raises(TTSError) as exc_info:
-        await PiperProvider(model_path=fake_model).synthesize("hello")
+        await provider.synthesize("hello")
     assert exc_info.value.stage == "synthesize"
-    assert "model load failed" in exc_info.value.detail
+    assert "exited 1: model load failed" in exc_info.value.detail
 
 
 @pytest.mark.asyncio
 async def test_subprocess_timeout_surfaces_as_synthesize_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _patch_piper_available(monkeypatch)
-    fake_model = tmp_path / "voice.onnx"
-    fake_model.write_bytes(b"x")
-
-    def fake_run(*_a: Any, **_kw: Any) -> subprocess.CompletedProcess[str]:
-        raise subprocess.TimeoutExpired(cmd="piper", timeout=30.0)
-
-    monkeypatch.setattr("stackchan_sidecar.tts._audio.subprocess.run", fake_run)
+    monkeypatch.setattr("stackchan_sidecar.tts.piper._TIMEOUT_SECONDS", 0.2)
+    provider = _provider_with_script(monkeypatch, tmp_path, "import time\ntime.sleep(60)")
     with pytest.raises(TTSError) as exc_info:
-        await PiperProvider(model_path=fake_model).synthesize("hello")
+        await provider.synthesize("hello")
     assert exc_info.value.stage == "synthesize"
     assert "timed out" in exc_info.value.detail
+
+
+def _is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.asyncio
+async def test_process_ends_when_the_caller_stops_waiting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    wav_dir = tmp_path / "wav"
+    wav_dir.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(wav_dir))
+    pid_file = tmp_path / "pid"
+    provider = _provider_with_script(
+        monkeypatch,
+        tmp_path,
+        f"import os, time\nopen({str(pid_file)!r}, 'w').write(f'{{os.getpid()}}.')\ntime.sleep(60)",
+    )
+    task = asyncio.create_task(provider.synthesize("hello"))
+    async with asyncio.timeout(10):
+        while not (pid_file.exists() and pid_file.read_text().endswith(".")):
+            await asyncio.sleep(0.01)
+    pid = int(pid_file.read_text()[:-1])
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    deadline = time.monotonic() + 5
+    while (_is_running(pid) or any(wav_dir.iterdir())) and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    assert not _is_running(pid)
+    assert not any(wav_dir.iterdir())
 
 
 @pytest.mark.asyncio
 async def test_speaker_id_passes_through_to_subprocess(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _patch_piper_available(monkeypatch)
-    fake_model = tmp_path / "voice.onnx"
-    fake_model.write_bytes(b"x")
-
-    captured_args: list[list[str]] = []
-
-    def fake_run(args: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
-        captured_args.append(args)
-        # The run succeeds but writes nothing, so the temp WAV stays empty.
-        return subprocess.CompletedProcess(args, 0)
-
-    monkeypatch.setattr("stackchan_sidecar.tts._audio.subprocess.run", fake_run)
+    args_file = tmp_path / "args"
+    # The script writes no audio, so the temp WAV stays empty.
+    script = f"import json, sys\njson.dump(sys.argv, open({str(args_file)!r}, 'w'))"
+    provider = _provider_with_script(monkeypatch, tmp_path, script, speaker_id=3)
     with pytest.raises(TTSError) as exc_info:
-        await PiperProvider(model_path=fake_model, speaker_id=3).synthesize("hi")
+        await provider.synthesize("hi")
     assert exc_info.value.stage == "transcode"
-    assert captured_args, "subprocess.run should have been called"
-    args = captured_args[0]
-    assert "--speaker" in args
-    assert "3" in args
-    # And the model path is forwarded.
-    assert "--model" in args
-    assert str(fake_model) in args
+    args = json.loads(args_file.read_text())
+    assert args[args.index("--speaker") + 1] == "3"
+    assert args[args.index("--model") + 1] == str(tmp_path / "voice.onnx")
 
 
 @pytest.mark.asyncio
@@ -128,19 +160,15 @@ async def test_speaker_id_passes_through_to_subprocess(
 async def test_voice_names_the_model_and_the_speaker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, speaker_id: int | None, voice: str
 ) -> None:
-    _patch_piper_available(monkeypatch)
-    fake_model = tmp_path / "voice.onnx"
-    fake_model.write_bytes(b"x")
-
-    def fake_run(args: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
-        with wave.open(args[args.index("--output_file") + 1], "wb") as w:
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(16_000)
-            w.writeframes(b"\x01\x00" * 160)
-        return subprocess.CompletedProcess(args, 0)
-
-    monkeypatch.setattr("stackchan_sidecar.tts._audio.subprocess.run", fake_run)
-    result = await PiperProvider(model_path=fake_model, speaker_id=speaker_id).synthesize("hi")
+    script = """
+import sys, wave
+with wave.open(sys.argv[sys.argv.index("--output_file") + 1], "wb") as w:
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(16_000)
+    w.writeframes(sys.stdin.read().encode() * 160)
+"""
+    provider = _provider_with_script(monkeypatch, tmp_path, script, speaker_id)
+    result = await provider.synthesize("hi")
     assert result.voice == voice
-    assert result.pcm == b"\x01\x00" * 160
+    assert result.pcm == b"hi" * 160

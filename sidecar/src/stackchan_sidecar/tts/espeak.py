@@ -7,7 +7,6 @@ key, no model file.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import shutil
 from pathlib import Path
@@ -42,15 +41,15 @@ class EspeakProvider:
             raise TTSError("setup", "espeak-ng binary not found in PATH")
         if not text.strip():
             raise TTSError("synthesize", "empty text")
-        return await asyncio.to_thread(self._synthesize_sync, binary, text)
+        return await self._run(binary, text)
 
-    def _synthesize_sync(self, binary: str, text: str) -> TTSResult:
+    async def _run(self, binary: str, text: str) -> TTSResult:
         # `--stdin` reads the text from stdin, dodging shell-escape
         # gotchas if the LLM reply contains quotes or backticks.
         def argv(wav: Path) -> list[str]:
             return [binary, "--stdin", "-v", self._voice, "-s", str(self._wpm), "-w", str(wav)]
 
-        pcm = synthesize_via_subprocess(
+        pcm = await synthesize_via_subprocess(
             provider="espeak-ng",
             argv_for_wav=argv,
             text=text,
