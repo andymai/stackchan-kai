@@ -124,3 +124,14 @@ def test_whisper_languages_match_the_library() -> None:
     from faster_whisper.tokenizer import _LANGUAGE_CODES
 
     assert set(_LANGUAGE_CODES) == set(config._WHISPER_LANGUAGES.split())
+
+
+def test_each_distil_model_of_the_library_is_known_as_english() -> None:
+    from faster_whisper.utils import _MODELS
+
+    from stackchan_sidecar.stt.faster_whisper import _is_english_model
+
+    distil = {name: repo for name, repo in _MODELS.items() if name.startswith("distil-")}
+    assert distil
+    for name in (*distil, *distil.values()):
+        assert _is_english_model(name), name
