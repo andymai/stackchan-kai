@@ -8,7 +8,11 @@ helper that runs a binary writing a WAV file and reads it back.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import os
+import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import wave
@@ -50,6 +54,7 @@ async def synthesize_via_subprocess(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                start_new_session=True,
             ) as process:
                 started.append(process)
                 try:
@@ -59,7 +64,7 @@ async def synthesize_via_subprocess(
                 except subprocess.TimeoutExpired as e:
                     raise TTSError("synthesize", f"{provider} timed out") from e
                 finally:
-                    process.kill()
+                    _kill_group(process)
             if process.returncode != 0:
                 raise TTSError(
                     "synthesize",
@@ -77,7 +82,20 @@ async def synthesize_via_subprocess(
         # sides always kills the process.
         stop.set()
         for process in started:
-            process.kill()
+            _kill_group(process)
+
+
+def _kill_group(process: subprocess.Popen[str]) -> None:
+    """Kill ``process`` and the processes that it started, if it still runs.
+
+    A child of a wrapper script holds the pipes open, and then
+    ``communicate`` waits for the child too.
+    """
+    if sys.platform == "win32":
+        process.kill()
+    elif process.poll() is None:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
 
 
 def wav_to_pcm(wav_path: Path, *, provider: str) -> bytes:

@@ -15,7 +15,6 @@ import json
 import os
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 import pytest
@@ -89,16 +88,33 @@ async def test_subprocess_failure_surfaces_as_synthesize_error(
     assert "exited 1: model load failed" in exc_info.value.detail
 
 
-@pytest.mark.asyncio
-async def test_subprocess_timeout_surfaces_as_synthesize_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr("stackchan_sidecar.tts.piper._TIMEOUT_SECONDS", 0.2)
-    provider = _provider_with_script(monkeypatch, tmp_path, "import time\ntime.sleep(60)")
-    with pytest.raises(TTSError) as exc_info:
-        await provider.synthesize("hello")
-    assert exc_info.value.stage == "synthesize"
-    assert "timed out" in exc_info.value.detail
+class _HungPiper:
+    """A ``piper`` that hangs, directly or in a child of a wrapper script."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, wrapper: bool) -> None:
+        self._wav_dir = tmp_path / "wav"
+        self._wav_dir.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(self._wav_dir))
+        self._pid_file = tmp_path / "pid"
+        script = (
+            f"import os, time\nopen({str(self._pid_file)!r}, 'w').write(f'{{os.getpid()}}.')\n"
+            "time.sleep(60)"
+        )
+        if wrapper:
+            script = f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {script!r}])"
+        self.provider = _provider_with_script(monkeypatch, tmp_path, script)
+
+    async def started(self) -> None:
+        async with asyncio.timeout(10):
+            while not (self._pid_file.exists() and self._pid_file.read_text().endswith(".")):
+                await asyncio.sleep(0.01)
+
+    async def ended(self) -> None:
+        """Wait until the process and the temp WAV are gone."""
+        pid = int(self._pid_file.read_text()[:-1])
+        async with asyncio.timeout(5):
+            while _is_running(pid) or any(self._wav_dir.iterdir()):
+                await asyncio.sleep(0.01)
 
 
 def _is_running(pid: int) -> bool:
@@ -110,33 +126,31 @@ def _is_running(pid: int) -> bool:
 
 
 @pytest.mark.asyncio
-async def test_process_ends_when_the_caller_stops_waiting(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("wrapper", [False, True])
+async def test_subprocess_timeout_surfaces_as_synthesize_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, wrapper: bool
 ) -> None:
-    wav_dir = tmp_path / "wav"
-    wav_dir.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(wav_dir))
-    pid_file = tmp_path / "pid"
-    provider = _provider_with_script(
-        monkeypatch,
-        tmp_path,
-        f"import os, time\nopen({str(pid_file)!r}, 'w').write(f'{{os.getpid()}}.')\ntime.sleep(60)",
-    )
-    task = asyncio.create_task(provider.synthesize("hello"))
-    async with asyncio.timeout(10):
-        while not (pid_file.exists() and pid_file.read_text().endswith(".")):
-            await asyncio.sleep(0.01)
-    pid = int(pid_file.read_text()[:-1])
+    monkeypatch.setattr("stackchan_sidecar.tts.piper._TIMEOUT_SECONDS", 1.0)
+    piper = _HungPiper(monkeypatch, tmp_path, wrapper=wrapper)
+    with pytest.raises(TTSError) as exc_info:
+        await piper.provider.synthesize("hello")
+    assert exc_info.value.stage == "synthesize"
+    assert "timed out" in exc_info.value.detail
+    await piper.ended()
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrapper", [False, True])
+async def test_process_ends_when_the_caller_stops_waiting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, wrapper: bool
+) -> None:
+    piper = _HungPiper(monkeypatch, tmp_path, wrapper=wrapper)
+    task = asyncio.create_task(piper.provider.synthesize("hello"))
+    await piper.started()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-
-    deadline = time.monotonic() + 5
-    while (_is_running(pid) or any(wav_dir.iterdir())) and time.monotonic() < deadline:
-        await asyncio.sleep(0.01)
-    assert not _is_running(pid)
-    assert not any(wav_dir.iterdir())
+    await piper.ended()
 
 
 @pytest.mark.asyncio
