@@ -135,16 +135,18 @@ check-firmware: web-build
 clippy-firmware: web-build
     cd crates/stackchan-firmware && cargo +esp clippy --release -- -D warnings
 
-# Full release build of the firmware binary.
+# Full release build of the firmware binary. The start of the day (UTC)
+# makes cargo build `stackchan-net` again on a new day, because the robot
+# refuses each date before that build.
 build-firmware: web-build
-    cd crates/stackchan-firmware && cargo +esp build --release
+    cd crates/stackchan-firmware && SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(( $(date +%s) / 86400 * 86400 ))}" cargo +esp build --release
 
 # Release build with the `tracking-trace` cargo feature on. Emits
 # structured defmt events from the camera-tracking pipeline (attention
 # / engagement transitions, lock-fire latency, observation cadence).
 # Use when measuring face-tracking behavior on the live unit.
 build-firmware-trace:
-    cd crates/stackchan-firmware && cargo +esp build --release --features tracking-trace
+    cd crates/stackchan-firmware && SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(( $(date +%s) / 86400 * 86400 ))}" cargo +esp build --release --features tracking-trace
 
 # ----- Flash + monitor ----------------------------------------------------
 #

@@ -140,7 +140,9 @@ firmware runs these services on the LAN:
   and writes the result into the BM8563 RTC. After a failed sync, the
   next query goes out after 30 s, and the wait doubles up to one hour.
   Each query carries a random value, and the task drops packets that do
-  not come from the server or do not echo that value.
+  not come from the server or do not echo that value. It refuses a date
+  before the day (UTC) on which `stackchan-net` was built, and never
+  permits one before 2026-12-31. Then it asks the next server.
 - **ESP-NOW** — opt-in via `esp_now.enabled`. Frame envelope shared
   with HTTP (see [`stackchan-net::esp_now`](../stackchan-net/src/esp_now.rs)).
 - **Sidecar agent client** — opt-in via `behavior.agent_sidecar_url`.
