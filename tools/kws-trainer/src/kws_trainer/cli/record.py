@@ -23,6 +23,7 @@ from kws_trainer.recorder import (
     FRAME_BYTES,
     FRAME_SAMPLES,
     SAMPLE_RATE_HZ,
+    BindError,
     local_address_for,
     record,
     write_wav,
@@ -49,8 +50,11 @@ def _ipv4_address(host: str) -> str:
 
 
 def _bind_address(host: str) -> str:
-    # An empty value selects the default. `0` is a short form of 0.0.0.0.
-    return _resolve(host) if host else ""
+    # An empty value selects the default.
+    if not host:
+        return ""
+    # Not each system resolves the short form.
+    return _ANY_ADDRESS if host == "0" else _resolve(host)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -132,7 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             source=args.source,
             bind_addr=bind_addr,
         )
-    except OSError as e:
+    except BindError as e:
         _LOG.error(
             "cannot listen on %s:%d (--bind-addr, --listen-port): %s",
             bind_addr,

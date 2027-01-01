@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import io
 import logging
+import os
 import socket
 import struct
 import threading
@@ -350,11 +351,30 @@ class TestRecordCli:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         # RFC 5737 keeps this address for documentation.
-        args = ["--bind-addr", "192.0.2.1", *self._args(5005, tmp_path / "out.wav")]
+        args = ["--bind-addr", "192.0.2.1", *self._args(0, tmp_path / "out.wav")]
         assert main(["--source", "127.0.0.1", *args]) == 2
         errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
         assert len(errors) == 1
-        assert "cannot listen on 192.0.2.1:5005 (--bind-addr, --listen-port)" in errors[0]
+        assert "cannot listen on 192.0.2.1:0 (--bind-addr, --listen-port)" in errors[0]
+        assert os.strerror(errno.EADDRNOTAVAIL) in errors[0]
+
+    def test_names_a_port_that_is_out_of_range(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        assert main(["--source", "127.0.0.1", *self._args(65_536, tmp_path / "out.wav")]) == 2
+        assert "cannot listen on 127.0.0.1:65536 " in caplog.text
+
+    def test_does_not_blame_the_options_for_a_receive_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        class Socket(socket.socket):
+            def recvfrom(self, bufsize: int, flags: int = 0) -> tuple[bytes, tuple[str, int]]:
+                raise OSError(errno.ENETDOWN, "network is down")
+
+        monkeypatch.setattr("kws_trainer.recorder.socket.socket", Socket)
+        with pytest.raises(OSError, match="network is down"):
+            main(["--source", "127.0.0.1", *self._args(0, tmp_path / "out.wav")])
+        assert "cannot listen" not in caplog.text
 
     def test_names_a_port_that_is_in_use(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
