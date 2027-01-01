@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.3](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.27.2...stackchan-sim-v0.27.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **net:** load a settings file that has an empty Wi-Fi name ([#742](https://github.com/andymai/stackchan-kai/issues/742)) ([9f3e84a](https://github.com/andymai/stackchan-kai/commit/9f3e84af7413e79773bb170ba77915529f5c5fec))
+
 ## [0.27.2](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.27.1...stackchan-sim-v0.27.2) (2026-12-28)
 
 ## [0.27.1](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.27.0...stackchan-sim-v0.27.1) (2026-12-28)
