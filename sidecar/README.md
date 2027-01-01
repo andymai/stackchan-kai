@@ -254,9 +254,10 @@ timeout, with up to N total attempts. Transient classes are retried
 in-flight timeouts); permanent classes are not (4xx, parse errors, plain
 `ValueError`). A shared `total_timeout_seconds` deadline caps the whole
 listen call, the speech step included. When the deadline ends the speech step,
-the reply has the text and the emotion, and `audio_url` is null. Keep the value
-below 15: the robot stops the request after 15 s, and this time includes the
-upload of the audio.
+the reply has the text and the emotion, and `audio_url` is null. Do not use more
+than 13: the robot stops the request after 15 s, and its time also includes the
+connection and the upload of the audio. Use a lower value if these two take more
+than 2 s on your network.
 
 The sidecar uses its connection to Deepgram or ElevenLabs again when the next
 call comes within 60 seconds, so that reply starts sooner. If the provider closes
