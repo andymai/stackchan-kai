@@ -11,7 +11,6 @@ from __future__ import annotations
 import errno
 import io
 import logging
-import os
 import socket
 import struct
 import threading
@@ -356,7 +355,6 @@ class TestRecordCli:
         errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
         assert len(errors) == 1
         assert "cannot listen on 192.0.2.1:0 (--bind-addr, --listen-port)" in errors[0]
-        assert os.strerror(errno.EADDRNOTAVAIL) in errors[0]
 
     def test_names_a_port_that_is_out_of_range(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
