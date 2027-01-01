@@ -22,7 +22,8 @@ const RESYNC_INTERVAL_SECS: u32 = 3_600;
 const FIRST_RETRY_SECS: u32 = 30;
 
 /// First second (UTC) of the day of the build, from `build.rs`. Cargo can
-/// reuse an older build of this crate, and then the day is older too.
+/// reuse an older build of this crate, and then the day is older too. The
+/// `just` recipes for the firmware set `SOURCE_DATE_EPOCH` to prevent this.
 const BUILD_DAY_UNIX_SECS: u32 =
     match u32::from_str_radix(env!("STACKCHAN_BUILD_DAY_UNIX_SECS"), 10) {
         Ok(secs) => secs,
