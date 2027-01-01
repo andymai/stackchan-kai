@@ -78,7 +78,7 @@ from motion.
 
 - **Ask vs assume:** ask when the change spans multiple PRs, when a public API surface changes, or when a doc rewrite is implied. Otherwise assume and proceed; the user can course-correct.
 - **One PR per feature:** the recent network arc (#134–#168) shows the cadence — a large new surface broken into thematically tight PRs, capped with a self-audit (#159) and a string of refactor lifts that pull duplicated firmware helpers up into `stackchan-net`. Greptile reviews are tighter on small PRs.
-- **Hardware verification:** a robot test is required for each change in `crates/stackchan-firmware`, except its documents. A change in another crate needs the host tests and a green firmware build in CI, and no robot test.
+- **Hardware verification:** a robot test (`just fmr` or the bench recipe of the chip) is required for each change in `crates/stackchan-firmware`. A change in another crate needs the host tests and a green firmware build in CI, and no robot test. A change only in documents needs none of these, because CI does not run for it.
 - **Memory writes:** save hardware quirks, gotchas, and corrections — but never current task state. Use the `feedback` type for behavioral preferences and `project` for unit-specific or repo-specific facts.
 
 ## Patterns + idioms
