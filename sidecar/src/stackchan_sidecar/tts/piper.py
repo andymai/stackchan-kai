@@ -8,7 +8,6 @@ writes a 22050 Hz mono s16 WAV; the shared transcoder produces
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import shutil
 from pathlib import Path
@@ -18,6 +17,10 @@ from .errors import TTSError
 from .protocol import TTSResult
 
 _LOG = logging.getLogger("stackchan_sidecar.tts.piper")
+
+# Neural inference can be slow on cold CPU; this ceiling bounds a hung
+# process without truncating a typical reply.
+_TIMEOUT_SECONDS = 30.0
 
 
 class PiperProvider:
@@ -43,22 +46,20 @@ class PiperProvider:
             raise TTSError("setup", f"piper model not found at {self._model_path}")
         if not text.strip():
             raise TTSError("synthesize", "empty text")
-        return await asyncio.to_thread(self._synthesize_sync, binary, text)
+        return await self._run(binary, text)
 
-    def _synthesize_sync(self, binary: str, text: str) -> TTSResult:
+    async def _run(self, binary: str, text: str) -> TTSResult:
         def argv(wav: Path) -> list[str]:
             base = [binary, "--model", str(self._model_path), "--output_file", str(wav)]
             if self._speaker_id is not None:
                 base += ["--speaker", str(self._speaker_id)]
             return base
 
-        # Neural inference can be slow on cold CPU; the 30 s ceiling
-        # bounds a hung process without truncating a typical reply.
-        pcm = synthesize_via_subprocess(
+        pcm = await synthesize_via_subprocess(
             provider="piper",
             argv_for_wav=argv,
             text=text,
-            timeout_seconds=30.0,
+            timeout_seconds=_TIMEOUT_SECONDS,
         )
         _LOG.debug("piper synthesized %d bytes", len(pcm))
         voice = self._model_path.stem

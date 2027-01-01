@@ -7,8 +7,14 @@ helper that runs a binary writing a WAV file and reads it back.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import os
+import signal
 import subprocess
+import sys
 import tempfile
+import threading
 import wave
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -19,7 +25,7 @@ from .errors import TTSError
 from .protocol import PCM_SAMPLE_RATE_HZ, PCM_SAMPLE_WIDTH_BYTES
 
 
-def synthesize_via_subprocess(
+async def synthesize_via_subprocess(
     *,
     provider: str,
     argv_for_wav: Callable[[Path], Sequence[str]],
@@ -30,32 +36,66 @@ def synthesize_via_subprocess(
     16 kHz mono s16 LE PCM bytes.
 
     ``argv_for_wav`` is called with the temp WAV path and returns the
-    full ``argv`` for ``subprocess.run`` (binary + flags). ``text`` is
+    full ``argv`` of the process (binary + flags). ``text`` is
     piped through stdin so an LLM reply with quotes / backticks can't
-    break shell escaping.
+    break shell escaping. The process ends when the caller cancels
+    this coroutine.
     """
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-        wav_path = Path(tmp.name)
-    try:
+    stop = threading.Event()
+    started: list[subprocess.Popen[str]] = []
+
+    def work() -> bytes:
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            wav_path = Path(tmp.name)
         try:
-            subprocess.run(
+            with subprocess.Popen(
                 argv_for_wav(wav_path),
-                input=text,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                check=True,
-                timeout=timeout_seconds,
-                capture_output=True,
-            )
-        except subprocess.CalledProcessError as e:
-            raise TTSError(
-                "synthesize",
-                f"{provider} exited {e.returncode}: {e.stderr.strip()[:120]}",
-            ) from e
-        except subprocess.TimeoutExpired as e:
-            raise TTSError("synthesize", f"{provider} timed out") from e
-        return wav_to_pcm(wav_path, provider=provider)
+                start_new_session=True,
+            ) as process:
+                started.append(process)
+                try:
+                    if stop.is_set():
+                        raise TTSError("synthesize", f"{provider} stopped")
+                    _, stderr = process.communicate(text, timeout=timeout_seconds)
+                except subprocess.TimeoutExpired as e:
+                    raise TTSError("synthesize", f"{provider} timed out") from e
+                finally:
+                    _kill_group(process)
+            if process.returncode != 0:
+                raise TTSError(
+                    "synthesize",
+                    f"{provider} exited {process.returncode}: {stderr.strip()[:120]}",
+                )
+            return wav_to_pcm(wav_path, provider=provider)
+        finally:
+            wav_path.unlink(missing_ok=True)
+
+    try:
+        return await asyncio.to_thread(work)
     finally:
-        wav_path.unlink(missing_ok=True)
+        # A cancelled `to_thread` leaves its thread in operation. The
+        # thread fills `started` before it reads `stop`, so one of the two
+        # sides always kills the process.
+        stop.set()
+        for process in started:
+            _kill_group(process)
+
+
+def _kill_group(process: subprocess.Popen[str]) -> None:
+    """Kill ``process`` and the processes that it started, if it still runs.
+
+    A child of a wrapper script holds the pipes open, and then
+    ``communicate`` waits for the child too.
+    """
+    if sys.platform == "win32":
+        process.kill()
+    elif process.poll() is None:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
 
 
 def wav_to_pcm(wav_path: Path, *, provider: str) -> bytes:
