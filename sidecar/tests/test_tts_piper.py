@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -20,6 +19,9 @@ from pathlib import Path
 import pytest
 
 from stackchan_sidecar.tts import PiperProvider, TTSError
+
+# Windows has no `fcntl`, and it does not run the scripts of these tests.
+fcntl = pytest.importorskip("fcntl")
 
 
 def _patch_piper_available(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,10 +97,10 @@ class _HungPiper:
         self._wav_dir = tmp_path / "wav"
         self._wav_dir.mkdir()
         monkeypatch.setattr(tempfile, "tempdir", str(self._wav_dir))
-        self._pid_file = tmp_path / "pid"
+        self._lock_file = tmp_path / "lock"
         script = (
-            f"import os, time\nopen({str(self._pid_file)!r}, 'w').write(f'{{os.getpid()}}.')\n"
-            "time.sleep(60)"
+            f"import fcntl, time\nlock = open({str(self._lock_file)!r}, 'w')\n"
+            "fcntl.flock(lock, fcntl.LOCK_EX)\nlock.write('locked')\nlock.flush()\ntime.sleep(60)"
         )
         if wrapper:
             script = f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {script!r}])"
@@ -106,23 +108,24 @@ class _HungPiper:
 
     async def started(self) -> None:
         async with asyncio.timeout(10):
-            while not (self._pid_file.exists() and self._pid_file.read_text().endswith(".")):
+            while not (self._lock_file.exists() and self._lock_file.read_text()):
                 await asyncio.sleep(0.01)
 
     async def ended(self) -> None:
         """Wait until the process and the temp WAV are gone."""
-        pid = int(self._pid_file.read_text()[:-1])
         async with asyncio.timeout(5):
-            while _is_running(pid) or any(self._wav_dir.iterdir()):
+            while self._is_running() or any(self._wav_dir.iterdir()):
                 await asyncio.sleep(0.01)
 
-
-def _is_running(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
+    def _is_running(self) -> bool:
+        # The system releases the lock at the end of a process, also when
+        # no parent reaps it.
+        with self._lock_file.open() as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
 
 
 @pytest.mark.asyncio
