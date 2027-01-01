@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.4](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.20.3...stackchan-net-v0.20.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* **net:** refuse a date before the build date from the time server ([#744](https://github.com/andymai/stackchan-kai/issues/744)) ([a1553ec](https://github.com/andymai/stackchan-kai/commit/a1553ec55a040fd98e092671302ab3973ad59ab8)), refs [#727](https://github.com/andymai/stackchan-kai/issues/727)
+
 ## [0.20.3](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.20.2...stackchan-net-v0.20.3) (2027-01-01)
 
 
