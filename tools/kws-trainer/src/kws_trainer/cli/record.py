@@ -23,6 +23,7 @@ from kws_trainer.recorder import (
     FRAME_BYTES,
     FRAME_SAMPLES,
     SAMPLE_RATE_HZ,
+    BindError,
     local_address_for,
     record,
     write_wav,
@@ -33,15 +34,27 @@ _LOG = logging.getLogger("kws_trainer.cli.record")
 _ANY_ADDRESS = "0.0.0.0"
 
 
-def _ipv4_address(host: str) -> str:
+def _resolve(host: str) -> str:
     try:
-        address = socket.gethostbyname(host)
+        return socket.gethostbyname(host)
     except OSError as e:
         raise argparse.ArgumentTypeError(f"no IPv4 address for {host!r}: {e}") from e
+
+
+def _ipv4_address(host: str) -> str:
+    address = _resolve(host)
     # An empty name, for example from an unset shell variable, has this address.
     if address == _ANY_ADDRESS:
         raise argparse.ArgumentTypeError(f"no IPv4 address for {host!r}")
     return address
+
+
+def _bind_address(host: str) -> str:
+    # An empty value selects the default.
+    if not host:
+        return ""
+    # Not each system resolves the short form.
+    return _ANY_ADDRESS if host == "0" else _resolve(host)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -80,6 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--bind-addr",
+        type=_bind_address,
         help="Local address to bind. Default: the address of this host on "
         "the route to --source. Set it if audio_debug_udp_target names a "
         "different address of this host, or to 0.0.0.0 if it names a "
@@ -115,12 +129,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.source,
         args.duration,
     )
-    pcm, stats = record(
-        listen_port=args.listen_port,
-        duration_seconds=args.duration,
-        source=args.source,
-        bind_addr=bind_addr,
-    )
+    try:
+        pcm, stats = record(
+            listen_port=args.listen_port,
+            duration_seconds=args.duration,
+            source=args.source,
+            bind_addr=bind_addr,
+        )
+    except BindError as e:
+        _LOG.error(
+            "cannot listen on %s:%d (--bind-addr, --listen-port): %s",
+            bind_addr,
+            args.listen_port,
+            e,
+        )
+        return 2
 
     if stats.refused_packets > 0:
         _LOG.warning(

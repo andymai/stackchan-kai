@@ -35,6 +35,10 @@ SAMPLE_WIDTH_BYTES = 2
 CHANNELS = 1
 
 
+class BindError(Exception):
+    """The recorder cannot listen on the given address and port."""
+
+
 @dataclass
 class RecordingStats:
     """Per-session counters surfaced after a recording finishes.
@@ -171,7 +175,10 @@ def record(
     deadline = time.monotonic() + duration_seconds
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind((bind_addr, listen_port))
+        try:
+            sock.bind((bind_addr, listen_port))
+        except (OSError, OverflowError) as e:
+            raise BindError(str(e)) from e
         # 100 ms gives us 5 polls per frame's worth of jitter, plenty
         # to detect the wall-clock deadline without dropping bursts.
         sock.settimeout(0.1)
