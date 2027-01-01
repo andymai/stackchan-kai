@@ -5215,7 +5215,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-firmware"
-version = "0.117.3"
+version = "0.117.4"
 dependencies = [
  "aw88298",
  "aw9523",
@@ -5271,7 +5271,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-net"
-version = "0.20.2"
+version = "0.20.3"
 dependencies = [
  "ed25519-compact",
  "heapless 0.9.4",
@@ -5284,7 +5284,7 @@ dependencies = [
 
 [[package]]
 name = "stackchan-sim"
-version = "0.27.2"
+version = "0.27.3"
 dependencies = [
  "ed25519-compact",
  "eframe",

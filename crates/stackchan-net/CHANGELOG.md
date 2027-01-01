@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.3](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.20.2...stackchan-net-v0.20.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **net:** load a settings file that has an empty Wi-Fi name ([#742](https://github.com/andymai/stackchan-kai/issues/742)) ([9f3e84a](https://github.com/andymai/stackchan-kai/commit/9f3e84af7413e79773bb170ba77915529f5c5fec))
+
 ## [0.20.2](https://github.com/andymai/stackchan-kai/compare/stackchan-net-v0.20.1...stackchan-net-v0.20.2) (2026-12-28)
 
 
