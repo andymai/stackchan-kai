@@ -52,7 +52,10 @@ def load_interpreter(model_path: Path) -> Any:
     operators with full TF may already have it.
     """
     try:
-        from ai_edge_litert.interpreter import Interpreter  # type: ignore[import-not-found]
+        # mypy gives a different error with the eval extra than without it.
+        from ai_edge_litert.interpreter import (  # type: ignore[import-not-found,import-untyped,unused-ignore]
+            Interpreter,
+        )
     except ImportError:
         try:
             from tensorflow.lite.python.interpreter import (  # type: ignore[import-untyped,unused-ignore]
