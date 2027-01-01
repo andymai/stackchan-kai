@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.27.4](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.27.3...stackchan-sim-v0.27.4) (2027-01-01)
+
 ## [0.27.3](https://github.com/andymai/stackchan-kai/compare/stackchan-sim-v0.27.2...stackchan-sim-v0.27.3) (2027-01-01)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.5](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.117.4...stackchan-firmware-v0.117.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* **net:** refuse a date before the build date from the time server ([#744](https://github.com/andymai/stackchan-kai/issues/744)) ([a1553ec](https://github.com/andymai/stackchan-kai/commit/a1553ec55a040fd98e092671302ab3973ad59ab8)), refs [#727](https://github.com/andymai/stackchan-kai/issues/727)
+
 ## [0.117.4](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.117.3...stackchan-firmware-v0.117.4) (2027-01-01)
 
 ## [0.117.3](https://github.com/andymai/stackchan-kai/compare/stackchan-firmware-v0.117.2...stackchan-firmware-v0.117.3) (2026-12-28)
